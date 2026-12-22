@@ -11,8 +11,9 @@ from datetime import date
 
 import pytest
 
-from turnout.domain.question_intents import Intent
-from turnout.domain.questions import Vocabulary, read_question
+from turnout.domain.question_intents import SPECS, Intent
+from turnout.domain.question_words import FUTURE_WORDS, PAST_WORDS
+from turnout.domain.questions import Vocabulary, read_question, tokenize
 
 TODAY = date(2027, 4, 12)  # a Monday, the sample day
 VOCAB = Vocabulary(
@@ -28,6 +29,7 @@ VOCAB = Vocabulary(
     shifts=((10, "Saturday distribution"), (11, "Homework help"), (12, "Park cleanup")),
     areas=("Riverbend", "Eastside", "Mill Creek"),
     roles=("Driver", "Tutor", "Greeter", "Crew"),
+    steps=("Background check", "Interview", "Orientation"),
 )  # fmt: skip
 
 I = Intent  # noqa: E741 - short alias keeps the table readable
@@ -179,7 +181,7 @@ ACCEPTED: list[tuple[str, Intent, set[str], tuple[date, date] | None, str, bool]
     ("drivers", I.ROLE_PEOPLE, {"role:Driver"}, NONE, "", False),
     ("who worked last Saturday", I.ATTENDED, set(), (date(2027, 4, 10),) * 2, "", False),
     ("how many people showed up last week", I.ATTENDED, set(), (date(2027, 4, 5), date(2027, 4, 11)), "", False),
-    ("who came on saturday", I.ATTENDED, set(), SAT, "", False),
+    ("who came on saturday", I.ATTENDED, set(), (date(2027, 4, 10),) * 2, "", False),
     ("who is working Thursday", I.WHO_WORKING, set(), (date(2027, 4, 15),) * 2, "", False),
     ("who is coming on saturday", I.WHO_WORKING, set(), SAT, "", False),
     ("what is the value of our volunteer hours", I.HOURS_VALUE, set(), NONE, "", False),
@@ -206,6 +208,30 @@ ACCEPTED: list[tuple[str, Intent, set[str], tuple[date, date] | None, str, bool]
     ("who worked the most hours", I.TOP_VOLUNTEERS, set(), NONE, "", False),
     ("how many volunteers came in march", I.ATTENDED, set(), MARCH, "", False),
     ("how many shifts did we fill last month", I.COVERAGE_RATE, set(), MARCH, "", False),
+    # round 4: facts about one person, one shift, rankings, missing things, tense
+    ("has Maya been coming lately", I.PERSON_ATTENDED, {MAYA}, NONE, "", False),
+    ("did Maya come last saturday", I.PERSON_ATTENDED, {MAYA}, (date(2027, 4, 10),) * 2, "", False),
+    ("did Maya show up on Saturday April 3", I.PERSON_ATTENDED, {MAYA}, (date(2027, 4, 3),) * 2, "", False),
+    ("how many shifts did Daniel miss", I.PERSON_MISSED, {DANIEL}, NONE, "", False),
+    ("does Daniel have a driver certificate", I.PERSON_CERTIFICATES, {DANIEL, DRIVER}, NONE, "", False),
+    ("DOES DANIEL HAVE A DRIVER CERTIFICATE???", I.PERSON_CERTIFICATES, {DANIEL, DRIVER}, NONE, "", False),
+    ("when does Daniel's certificate expire", I.PERSON_CERTIFICATES, {DANIEL}, NONE, "", False),
+    ("does Maya speak spanish", I.PERSON_SKILLS, {MAYA, SPANISH}, NONE, "", False),
+    ("how old is Daniel", I.PERSON_AGE, {DANIEL}, NONE, "", False),
+    ("what is Priya's phone number", I.PERSON_CONTACT, {PRIYA}, NONE, "", False),
+    ("when is the next park cleanup", I.SHIFT_DETAILS, {"shift:Park cleanup"}, NONE, "", False),
+    ("where is homework help", I.SHIFT_DETAILS, {"shift:Homework help"}, NONE, "", False),
+    ("does saturday distribution have enough drivers", I.SHIFT_DETAILS, {"shift:Saturday distribution", "role:Driver"}, NONE, "", False),
+    ("do we have enough drivers for saturday", I.SHORT_SHIFTS, {"role:Driver"}, SAT, "", False),
+    ("which program has the most hours", I.RANK, set(), NONE, "", False),
+    ("which day needs the most help", I.RANK, set(), NONE, "", False),
+    ("who is the youngest volunteer", I.RANK, set(), NONE, "", False),
+    ("who still needs a background check", I.STEP_MISSING, {"step:Background check"}, NONE, "", False),
+    ("who isn't coming on saturday", I.WHO_WORKING, set(), SAT, "", True),
+    ("who has no shifts booked", I.WHO_WORKING, set(), NONE, "", True),
+    ("who can drive in the evening", I.PEOPLE_BY_CERTIFICATE, {DRIVER}, (date(2027, 4, 12), date(2027, 4, 18)), "evening", False),
+    ("hello", I.GREETING, set(), NONE, "", False),
+    ("", I.GREETING, set(), NONE, "", False),
     ("anyone free friday evening", I.PEOPLE_FREE, set(), (date(2027, 4, 16),) * 2, "evening", False),
 ]  # fmt: skip
 
@@ -231,7 +257,6 @@ DECLINED: list[tuple[str, tuple[str, ...]]] = [
     ("hours for Maya and Daniel", ("Daniel Okafor",)),
     ("how many volunteers do we have tomorrow", ("tomorrow",)),
     ("Who is free in 3025", ("3025",)),
-    ("what is Priya's phone number", ("phone",)),
     ("Who has the purple certificate", ("purple",)),
     ("who can juggle", ()),
     ("hours for Zzyzx", ("zzyzx",)),
@@ -248,7 +273,6 @@ DECLINED: list[tuple[str, tuple[str, ...]]] = [
     ("hours for Alex", ("Alex Reed", "Alex Stone")),
     ("when is Alex's next shift", ("Alex Reed", "Alex Stone")),
     # round 3: opposites and things Ask cannot do yet stay declined
-    ("who isn't working thursday", ("not",)),
     ("who didn't work last week", ("not",)),
     ("who is not at risk", ("not",)),
     ("who came late", ("late",)),
@@ -256,6 +280,12 @@ DECLINED: list[tuple[str, tuple[str, ...]]] = [
     ("purple monkey dishwasher", ("purple", "monkey", "dishwasher")),
     ("'; DELETE FROM volunteer; --", ("DELETE",)),
     ("compare March with February and April", ("March", "February", "April")),
+    # round 4: declined with a reason
+    ("who has a birthday this month", ("birthdays",)),
+    ("who's the best driver", ("Who to ask",)),
+    ("shifts on april 31", ("April 31 is not a real date",)),
+    ("which shifts were short last week", ("still to come",)),
+    ("who will miss shifts next week", ()),
 ]
 
 
@@ -314,3 +344,30 @@ def test_two_people_with_the_same_full_name_are_both_offered() -> None:
     twins = Vocabulary(people=((1, "Sam Twin"), (2, "Sam Twin")))
     reading = read_question("hours for Sam Twin", twins, TODAY)
     assert not reading.understood and [e.id for e in reading.choices] == [1, 2]
+
+
+TIME_WORDS = {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+              "today", "tomorrow", "yesterday", "week", "weekend", "month", "year", "quarter",
+              "january", "february", "march", "april", "june", "july", "august",
+              "september", "october", "november", "december"}  # fmt: skip
+PARTS = {"morning", "afternoon", "evening", "tonight"}
+
+
+@pytest.mark.parametrize("row", ACCEPTED, ids=[r[0] or "empty" for r in ACCEPTED])
+def test_time_and_tense_words_change_the_reading(row: tuple) -> None:
+    """Every time, part-of-day and tense word in an accepted question shows up in the reading."""
+    text, intent = row[0], row[1]
+    reading = read_question(text, VOCAB, TODAY)
+    names = {w for e in reading.entities for w in tokenize(e.value)}
+    words = set(tokenize(text)) - names  # "Saturday distribution" is a shift, not a time
+    if intent in (I.ACTION, I.GREETING):
+        return
+    if words & TIME_WORDS and intent is not I.HELP:
+        assert reading.when is not None or reading.periods, text
+    for part in words & PARTS:
+        assert reading.when is not None and reading.when.part in (part, "evening"), text
+    tense = SPECS[intent].tense
+    if words & PAST_WORDS:
+        assert reading.tense == "past" and tense in ("past", ""), text
+    if words & FUTURE_WORDS and not words & PAST_WORDS:
+        assert reading.tense == "future" and tense in ("future", ""), text

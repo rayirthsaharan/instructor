@@ -20,6 +20,7 @@ VOCAB = Vocabulary(
     shifts=((10, "Saturday distribution"), (11, "Homework help")),
     areas=("Riverbend", "Eastside"),
     roles=("Driver", "Tutor", "Greeter"),
+    steps=("Background check", "Interview", "Orientation"),
 )
 
 
@@ -122,7 +123,7 @@ def test_unknown_question_offers_three_closest() -> None:
     reading = read_question("What is the weather on Mars", VOCAB, TODAY)
     assert reading.intent is None and len(reading.closest) == 3
     assert len(set(reading.closest)) == 3
-    assert read_question("", VOCAB, TODAY).intent is None
+    assert read_question("", VOCAB, TODAY).intent is Intent.GREETING
 
 
 @given(st.text(max_size=300))

@@ -11,8 +11,10 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
 
+from turnout.domain.models import STEP_LABELS
 from turnout.domain.question_intents import VOLUNTEER_INTENTS, Intent
 from turnout.domain.questions import Reading, Vocabulary, read_question
+from turnout.services import ask_facts as facts
 from turnout.services import ask_history as history
 from turnout.services import ask_lists as lists
 from turnout.services import ask_people as people
@@ -50,6 +52,15 @@ HANDLERS: dict[Intent, Handler] = {
     I.ROLE_PEOPLE: people.role_people,
     I.PERSON_FREE: person.person_free,
     I.PERSON_BOOKED: person.person_booked,
+    I.PERSON_ATTENDED: facts.person_attended,
+    I.PERSON_MISSED: facts.person_missed,
+    I.PERSON_CERTIFICATES: facts.person_certificates,
+    I.PERSON_SKILLS: facts.person_skills,
+    I.PERSON_AGE: facts.person_age,
+    I.PERSON_CONTACT: facts.person_contact,
+    I.SHIFT_DETAILS: facts.shift_details,
+    I.STEP_MISSING: facts.step_missing,
+    I.RANK: history.rank,
     I.PERSON_HOURS: person.person_hours,
     I.PERSON_NEXT_SHIFT: person.person_next_shift,
     I.PERSON_SUMMARY: person.person_summary,
@@ -122,10 +133,11 @@ class AskService:
         """
         vocab = self._vocabulary(session)
         reading = self.read(text, session, vocab, removed)
-        if not session.is_coordinator:
-            others = [e for e in reading.entities if e.kind == "person"] + list(reading.choices)
-            if others:  # a question about someone else: refused, without repeating the name
-                return self._not_allowed(reading, session, vocab)
+        if reading.intent is Intent.GREETING:
+            return self._greeting(reading, session, vocab)
+        if not session.is_coordinator and self._others(reading, session):
+            # a question about someone else: refused, without repeating the name
+            return self._not_allowed(reading, session, vocab)
         if reading.intent is not None and not self._allowed(reading.intent, session):
             return self._not_allowed(reading, session, vocab)
         if reading.choices:
@@ -143,16 +155,41 @@ class AskService:
 
     def read(self, text: str, session: Session, vocab: Vocabulary,
              removed: frozenset[str] = frozenset()) -> Reading:  # fmt: skip
-        """Read a question for this person (a volunteer's own name means 'my')."""
-        reading = read_question(text, vocab, self.env.clock.today(), removed)
-        return reading if session.is_coordinator else self._as_self(reading, session)
+        """Read a question for this person.
+
+        For a volunteer, a question that does not work as typed is read once more with "I",
+        "me" and "my" as their own name, so "am I working Saturday" is "is Maya working".
+        """
+        today = self.env.clock.today()
+        reading = read_question(text, vocab, today, removed)
+        if session.is_coordinator:
+            return reading
+        reading = self._as_self(reading, session)
+        if self._usable(reading, session) or session.volunteer_id is None:
+            return reading
+        me = replace(vocab, me=(session.volunteer_id, session.name))
+        again = self._as_self(read_question(text, me, today, removed), session)
+        return again if self._usable(again, session) else reading
+
+    def _usable(self, r: Reading, session: Session) -> bool:
+        return bool(r.understood and r.intent and self._allowed(r.intent, session)
+                    and not self._others(r, session))  # fmt: skip
+
+    @staticmethod
+    def _others(r: Reading, session: Session) -> bool:
+        """Does the question name anyone other than the volunteer asking?"""
+        return bool(r.choices) or any(
+            e.kind == "person" and e.id != session.volunteer_id for e in r.entities
+        )
 
     def answers(self, text: str, session: Session, vocab: Vocabulary) -> bool:
         """Would Ask fully answer this question for this person? Used to check suggestions."""
         r = self.read(text, session, vocab)
+        if r.intent is Intent.GREETING:
+            return False
         if not r.understood or r.intent is None or not self._allowed(r.intent, session):
             return False
-        return session.is_coordinator or not any(e.kind == "person" for e in r.entities)
+        return session.is_coordinator or not self._others(r, session)
 
     @staticmethod
     def _allowed(intent: Intent, session: Session) -> bool:
@@ -208,6 +245,7 @@ class AskService:
             visible_topics("coordinator" if session.is_coordinator else "volunteer"),
             tuple(sorted({p.area for p in everyone if p.area})),
             tuple(sorted({r.name for roles in self.env.shifts.roles().values() for r in roles})),
+            tuple(STEP_LABELS.values()),
         )  # fmt: skip
 
     @staticmethod
@@ -236,6 +274,17 @@ class AskService:
             tags, None, self._suggest(reading, session, vocab),
             declined_notes(reading, session.is_coordinator),
         )  # fmt: skip
+
+    def _greeting(self, reading: Reading, session: Session, vocab: Vocabulary) -> Answer:
+        """'Hello', 'thanks', 'help' or nothing typed: one friendly line and three questions."""
+        about = (
+            "volunteers, shifts and hours" if session.is_coordinator else "your shifts and hours"
+        )
+        head = f"Hello. Ask me about {about}, or how to do something in Turnout."
+        if {"thanks", "thank", "cheers"} & set(reading.text.lower().split()):
+            head = "You're welcome. Ask me anything else about " + about + "."
+        return Answer(reading.text, True, Intent.GREETING.value, head, (), (), None,
+                      self.examples(session)[:3])  # fmt: skip
 
     def _which_one(self, reading: Reading, session: Session) -> Answer:
         """Two or more people fit a name: list them all and ask which one. Never choose."""

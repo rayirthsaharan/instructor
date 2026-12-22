@@ -134,7 +134,7 @@ def test_declined_wording(sample: AppContext) -> None:
 
 DECLINED = ("purple monkey dishwasher", "who is not at risk", "who came late", "hours",
             "what is Daniel's phone number", "Saturday morning and Sunday evening", "asdfgh",
-            "who can drive in the rain", "how do I fly", "Maya", "first aid tomorrow please now")  # fmt: skip
+            "who can drive in the rain", "does Daniel juggle", "which program had the most rain", "can I fly", "how do I fly", "Maya", "first aid tomorrow please now")  # fmt: skip
 
 
 @pytest.mark.parametrize("text", DECLINED)

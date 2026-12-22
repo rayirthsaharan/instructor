@@ -157,6 +157,14 @@ TOPICS: tuple[HelpTopic, ...] = (
         EVERYONE,
     ),
     HelpTopic(
+        "Change your PIN",
+        "pin change reset forgot forgotten new sign code",
+        "Only the coordinator can set or change your PIN. Ask them: they do it on your page "
+        "in People, with Set PIN.",
+        "help",
+        VOLUNTEER,
+    ),
+    HelpTopic(
         "Find and sign up for a shift",
         "find sign signup join book volunteer suits open shifts",
         "On Find a shift, each suggestion says why it suits you. Choose Sign up. "

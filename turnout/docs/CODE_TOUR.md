@@ -147,7 +147,9 @@ filled places, and `tests/test_kuhn.py` checks that against trying every combina
 
 No AI model. The one rule: **every meaningful word must be used, or Ask does not answer.**
 `read_question` in `domain/questions.py` marks each word as it uses it. Steps 1 to 7 find
-things (`domain/question_names.py`); steps 8 and 9 decide.
+things (`domain/question_names.py`, `domain/question_details.py`); steps 8 and 9 decide.
+Before anything else, a question made only of "hello", "thanks", "help" is a greeting, and
+the tense is noted: "did", "been", "came" make it past, "will" makes it future.
 
 1. **Split into words** (`split_words`). "can't" is spelled out as "cannot" so a "not" is never
    missed, and "Maya's" is remembered as a possessive. `stem` shortens words: "drive, drives,
@@ -164,7 +166,9 @@ things (`domain/question_names.py`); steps 8 and 9 decide.
    only where a name fits: after "for", "did", "does" ... or with 's ("Grace's hours").
 6. **Spelling guesses for names** only for an unknown word where a name fits ("hours for Danl"),
    and Ask says so in a note: "I read 'Danl' as Daniel Okafor." If two people fit, Ask asks which.
-7. **Ages, numbers and "not"**: "under 18", "how many are 16", "until 40". Each "not" turns
+7. **Ages, numbers, "I" and "not"**: "under 18", "how many are 16", "until 40". For a
+   volunteer whose question did not work as typed, Ask reads it again with "I" and "my" as
+   their own name (`find_self`), so "can I drive" is "can Maya drive". Each "not" turns
    around the next condition after it (`scope_negations`): in "who can drive but doesn't speak
    Spanish" only Spanish is turned around.
 8. **Choose the kind of question.** An order ("book Daniel", "delete Daniel") or a how-to
@@ -174,7 +178,9 @@ things (`domain/question_names.py`); steps 8 and 9 decide.
    + 1 for the time = 6. An intent needs 4 points. Then the one that explains the most wins:
    3 off for each thing it cannot use, 1 off for each word it leaves unexplained. Some
    intents insist on a word (`must_have`) or refuse one (`must_not`): "expired" is not
-   "expiring", and "showed up" is not "didn't show up". A name or time alone ("Saturday",
+   "expiring", and "showed up" is not "didn't show up". An intent marked past or future is
+   skipped for a question in the other tense, so "has Uma been coming" is her attendance,
+   never her bookings; if only the other tense would fit, Ask says so instead. A name or time alone ("Saturday",
    "Park cleanup", "Daniel") is a lookup of that thing (`_lookup`).
 9. **Account for every word** (`_account`). Each word left over must be one of the winning
    intent's words or a filler word (`STOP_WORDS`). Anything else, or a "not" the intent cannot
@@ -184,8 +190,8 @@ things (`domain/question_names.py`); steps 8 and 9 decide.
 
 The chips under an answer ("Driver certificate", "Sat, April 17") are the reading. Removing
 one calls `read_question` again with that tag in `removed`. `tests/test_ask_reading_table.py`
-lists over 170 questions with the exact reading expected, including over 40 that must be
-declined; `tests/test_ask_everyday.py` checks everyday phrasings against the raw sample data.
+lists over 190 questions with the exact reading expected, including over 45 that must be
+declined, and checks that every time, part-of-day and tense word changed the reading; `tests/test_ask_everyday.py` checks everyday phrasings against the raw sample data.
 
 ### At-risk volunteers
 

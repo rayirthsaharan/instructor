@@ -64,6 +64,7 @@ class _Span:
     label: str
     words: str  # the words as typed, to name them in a problem
     at: int = -1  # position of the word
+    weekday: int = -1  # set when the span came from a weekday name ("Saturday")
 
 
 def month_span(year: int, month: int) -> tuple[date, date]:
@@ -84,12 +85,16 @@ def _year(word: str) -> int | None:
     return int(word) if len(word) == 4 and word.isdigit() else None
 
 
-def find_time(tokens: list[str], today: date, taken: set[int]) -> TimeFound:
-    """Find days, weeks, months, years and parts of the day. Skips positions in `taken`."""
+def find_time(tokens: list[str], today: date, taken: set[int], past: bool = False) -> TimeFound:
+    """Find days, weeks, months, years and parts of the day. Skips positions in `taken`.
+
+    `past` (the question is in the past tense) makes "Saturday" mean the last Saturday.
+    """
     found = TimeFound()
     spans: list[_Span] = []
     parts: list[tuple[str, str]] = []
-    past = any(h in t for t in tokens for h in _PAST_HINT)
+    in_past = past
+    past = past or any(h in t for t in tokens for h in _PAST_HINT)
     monday = today - timedelta(days=today.weekday())
     i = 0
     while i < len(tokens):
@@ -118,9 +123,11 @@ def find_time(tokens: list[str], today: date, taken: set[int]) -> TimeFound:
             number = _WEEKDAY_WORDS[word]
             if before == "last":
                 day = today - timedelta(days=(today.weekday() - number) % 7 or 7)
+            elif in_past and before not in ("next", "this", "coming"):  # "who came on Saturday"
+                day = today - timedelta(days=(today.weekday() - number) % 7)
             else:
                 day = today + timedelta(days=(number - today.weekday()) % 7)
-            spans.append(_Span(day, day, "", word))
+            spans.append(_Span(day, day, "", word, weekday=number))
         elif word in _MONTH_WORDS and _is_month(word, before, after):
             used = _month(tokens, i, today, past, spans, found, taken)
         elif slash := _SLASH.match(word):
@@ -228,6 +235,9 @@ def _settle(
         found.problems.append(f"The question names more than one part of the day: {words}.")
         return
     part = parts[0][0] if parts else ""
+    dates = {x.start for x in spans if x.weekday < 0 and x.start == x.end}
+    # "Saturday April 3": the weekday only repeats the date, when it is that day of the week
+    spans = [x for x in spans if x.weekday < 0 or all(d.weekday() != x.weekday for d in dates)]
     distinct = list({(s.start, s.end): s for s in spans}.values())
     if len(distinct) > 1:
         ors = [i for i, t in enumerate(tokens) if t == "or" and i not in found.used]

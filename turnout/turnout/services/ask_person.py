@@ -117,11 +117,13 @@ def person_free(ask: AskContext, r: Reading, s: Session) -> Reply:
                        f"{format_time(b.shift.starts_at)}", Target("coverage", b.shift.id))
              for b in booked]  # fmt: skip
     words = when_words(r.when)
+    me = s.volunteer_id == p.id
+    who, has, is_ = ("You", "have", "are") if me else (p.name, "has", "is")
     if not free_at(p, r.when):
-        return f"No. {p.name} has no free time on record {words}.", rows, page
+        return f"No. {who} {has} no free time on record {words}.", rows, page
     if booked:
-        return f"{p.name} is usually free {words}, but is already booked then.", rows, page
-    return f"Yes. {p.name} is usually free {words} and is not booked then.", rows, page
+        return f"{who} {is_} usually free {words}, but {is_} already booked then.", rows, page
+    return f"Yes. {who} {is_} usually free {words} and {is_} not booked then.", rows, page
 
 
 def person_booked(ask: AskContext, r: Reading, s: Session) -> Reply:
@@ -139,6 +141,7 @@ def person_booked(ask: AskContext, r: Reading, s: Session) -> Reply:
                       f"{format_time(b.shift.starts_at)}, {b.role_name}",
                       Target("coverage", b.shift.id)) for b in found]  # fmt: skip
     page = Target("person", person.id, "Open their page")
+    who, are = ("You", "are") if s.volunteer_id == person.id else (person.value, "is")
     if not rows:
-        return f"No. {person.value} is not booked {label}.", [], page
-    return f"Yes. {person.value} is booked {label}: {plural(len(rows), 'shift')}.", rows, page
+        return f"No. {who} {are} not booked {label}.", [], page
+    return f"Yes. {who} {are} booked {label}: {plural(len(rows), 'shift')}.", rows, page

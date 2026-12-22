@@ -55,6 +55,8 @@ class AskPanel:
         params: dict[str, object] = {}
         if target.item_id is not None and target.screen in ITEM_PARAM:
             params[ITEM_PARAM[target.screen]] = target.item_id
+        if target.report is not None:
+            params["spec"] = target.report  # Reports opens with the answer's choices
         self.app.shell.go(target.screen, **params)
 
     def _build(self, answer: Answer) -> QWidget:

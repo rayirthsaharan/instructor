@@ -94,7 +94,7 @@ def test_headlines_with_many_results_on_the_sample(sample: AppContext) -> None:
             "No one with a Driver certificate is free on Monday morning, April 12."
         ),
         "Who speaks Spanish?": "20 people have the skill Spanish.",
-        "Which shifts are short next week?": "5 shifts are short next week.",
+        "Which shifts are short next week?": "5 shifts are short next week, with 8 open places.",
         "Which shifts are short today?": "No shift is short today.",
         "How many hours did Maya log in March?": "Maya Chen logged 17 hours in March 2027.",
         "When is Maya's next shift?": "Maya's next shift is Thu, April 15, 5:00 pm: Food sorting.",
@@ -118,7 +118,7 @@ def test_volunteer_headlines(sample: AppContext) -> None:
         "You have 26.5 hours, and your goal is 40 hours."
     )
     assert headline(sample, "When is my next shift?", maya) == (
-        "Your next shift is Thu, April 15, 5:00 pm: Food sorting."
+        "Your next shift is Thu, April 15, 5:00 pm: Food sorting at Riverbend Pantry."
     )
     assert headline(sample, "How do I print my service record?", maya) == (
         "Print your service record."

@@ -23,6 +23,16 @@ class Intent(StrEnum):
     PEOPLE_FREE = "people_free"
     PERSON_FREE = "person_free"
     PERSON_BOOKED = "person_booked"
+    PERSON_ATTENDED = "person_attended"
+    PERSON_MISSED = "person_missed"
+    PERSON_CERTIFICATES = "person_certificates"
+    PERSON_SKILLS = "person_skills"
+    PERSON_AGE = "person_age"
+    PERSON_CONTACT = "person_contact"
+    SHIFT_DETAILS = "shift_details"
+    RANK = "rank"
+    STEP_MISSING = "step_missing"
+    GREETING = "greeting"
     PEOPLE_IN_AREA = "people_in_area"
     PEOPLE_BY_AGE = "people_by_age"
     ROLE_PEOPLE = "role_people"
@@ -59,6 +69,12 @@ class Intent(StrEnum):
 # next to one of `not_with` ("didn't show up" is how people say "missed").
 NO_NOT, INVERT, PHRASE = "", "invert", "phrase"
 NOTS = ("not", "no", "never", "cannot", "without", "nobody", "none")
+SUPERLATIVES = ("most", "fewest", "least", "highest", "lowest", "biggest", "best", "worst",
+                "busiest", "quietest", "youngest", "oldest")  # fmt: skip
+PAST, FUTURE = "past", "future"
+# Words that say a question is about what already happened ("did", "been", "came").
+PAST_TALK = ("did", "done", "was", "were", "been", "had", "worked", "came", "attended",
+             "showed", "served", "volunteered", "turned")  # fmt: skip
 
 
 def weights(text: str) -> tuple[tuple[str, int], ...]:
@@ -83,7 +99,8 @@ class IntentSpec:
     number: bool = False  # can use a plain number ("hours until 40", "top 5")
     must_have: tuple[str, ...] = ()  # at least one of these exact words must be typed
     must_not: tuple[str, ...] = ()  # none of these exact words may be typed
-    volunteer: bool = False  # volunteers may ask it
+    volunteer: bool = False  # volunteers may ask it (about themselves only)
+    tense: str = ""  # "past" or "future": a question in the other tense is not this intent
 
 
 def spec(intent: Intent, words: str, example: str, **options: object) -> IntentSpec:
@@ -96,6 +113,7 @@ I = Intent  # noqa: E741 - a short name keeps the table readable
 
 INTENTS: tuple[IntentSpec, ...] = (
     spec(I.PEOPLE_BY_CERTIFICATE, "can 1, has 1, have 1, with 1, certified 2, hold 1, who 1, "
+         "trained 1, been 0, "
          "shift 0, volunteer 0, speak 0, know 0, good 0", "Who can drive on Saturday morning?",
          needs=("certificate",), uses=_CONDITIONS, negation=INVERT),
     spec(I.PEOPLE_BY_SKILL, "can 1, speak 2, know 1, skill 2, has 1, have 1, with 1, who 1, "
@@ -103,59 +121,99 @@ INTENTS: tuple[IntentSpec, ...] = (
          needs=("skill",), uses=_CONDITIONS, negation=INVERT),
     spec(I.PEOPLE_FREE, "free 3, available 3, availability 3, who 1, shift 0, volunteer 0",
          "Who is free on Wednesday afternoon?", uses=_CONDITIONS, negation=INVERT),
-    spec(I.PERSON_FREE, "free 3, available 3, availability 3", "Is Daniel free on Saturday?",
-         needs=("person",)),
     spec(I.PERSON_BOOKED, "working 4, booked 4, scheduled 4, signed 3, coming 2, helping 3",
-         "Is Maya working on Saturday?", needs=("person",),
+         "Is Maya working on Saturday?", needs=("person",), volunteer=True, tense=FUTURE,
          must_not=("next", "schedule", "when", "upcoming")),
+    spec(I.PERSON_FREE, "free 3, available 3, availability 3", "Is Daniel free on Saturday?",
+         needs=("person",), volunteer=True),
+    spec(I.PERSON_ATTENDED, "came 3, come 3, coming 2, attended 3, show 3, worked 3, work 2, "
+         "working 1, served 2, done 2, shift 1, many 1, lately 1, recently 1, turn 1",
+         "Did Maya come last Saturday?", needs=("person",), volunteer=True, tense=PAST,
+         must_not=("missed", "miss", "absent", "skipped") + NOTS, must_have=PAST_TALK),
+    spec(I.PERSON_MISSED, "miss 3, absent 3, skipped 3, show 2, turn 1, shift 1, many 1",
+         "How many shifts did Daniel miss?", needs=("person",), volunteer=True, tense=PAST,
+         negation=PHRASE, not_with=("show", "turn", "come", "came"), must_not=SUPERLATIVES,
+         must_have=("missed", "miss", "absent", "skipped", "not", "no", "never")),
+    spec(I.PERSON_CERTIFICATES, "certificate 3, certified 3, certification 3, have 1, has 1, "
+         "hold 2, can 1, expire 3, valid 2, trained 2", "Does Daniel have a Driver certificate?",
+         needs=("person",), uses=("certificate",), volunteer=True, time=False),
+    spec(I.PERSON_SKILLS, "skill 3, speak 3, know 2, have 1, has 1, good 1, can 1, language 2",
+         "What skills does Maya have?", needs=("person",), uses=("skill",), volunteer=True,
+         time=False),
+    spec(I.PERSON_AGE, "old 3, age 3, born 2, year 0", "How old is Daniel?", needs=("person",),
+         volunteer=True, time=False),
+    spec(I.PERSON_CONTACT, "phone 4, email 4, number 2, address 4, contact 3, reach 2, "
+         "details 1", "What is Daniel's email?", needs=("person",), time=False),
     spec(I.PEOPLE_IN_AREA, "live 3, volunteer 1, who 1, area 1, near 2, from 1",
          "Which volunteers live in Riverbend?", needs=("area",), uses=_CONDITIONS, time=False),
     spec(I.PEOPLE_BY_AGE, "who 1, many 1, volunteer 1, old 1, age 1, year 0",
          "Who is under 18?", needs=("age",), uses=_CONDITIONS, time=False),
     spec(I.ROLE_PEOPLE, "list 3, who 1, show 2, all 0, our 0, many 1, volunteer 0",
-         "List all tutors", needs=("role",), uses=("area", "age", "program")),
+         "List all tutors", needs=("role",), uses=("area", "age", "program"),
+         must_not=SUPERLATIVES),
     spec(I.SHORT_SHIFTS, "short 3, shift 1, need 3, unfilled 3, fill 2, help 1, gap 2, "
-         "places 1, next 1, staff 2, understaffed 3, open 1, program 0",
-         "Which shifts are short next week?", uses=("program",), must_not=("did", "filled")),
+         "places 2, next 1, staff 2, understaffed 3, open 2, program 0, enough 3, spots 2",
+         "Which shifts are short next week?", uses=("program", "role"), tense=FUTURE,
+         must_not=("did", "filled")),
     spec(I.WHO_TO_ASK, "ask 4, call 3, contact 3, invite 3, who 1, fill 1, place 1",
          "Who should I ask for Saturday?", uses=("program", "certificate", "skill")),
     spec(I.PERSON_HOURS, "hour 3, log 1, serve 1, work 1, volunteer 1, total 1",
-         "How many hours did Maya log in March?", needs=("person",),
+         "How many hours did Maya log in March?", needs=("person",), volunteer=True, tense=PAST,
+         must_have=("hour", "hours"),
          must_not=("working", "booked", "scheduled", "signed")),
     spec(I.PERSON_NEXT_SHIFT, "next 2, shift 2, schedule 2, coming 1, upcoming 2, working 1, "
-         "serving 1, book 1", "When is Maya's next shift?", needs=("person",), time=False),
+         "serving 1, book 1, where 2, time 1, when 1, work 1", "When is Maya's next shift?",
+         needs=("person",),
+         time=False, volunteer=True, tense=FUTURE),
     spec(I.PERSON_SUMMARY, "profile 3, info 2, details 2", "Tell me about Daniel",
          needs=("person",), time=False),
     spec(I.WHO_ON_SHIFT, "who 2, working 2, booked 2, signed 2, coming 1, roster 3, "
          "attending 2, on 1", "Who is on Saturday distribution?", needs=("shift",)),
-    spec(I.WHO_WORKING, "working 4, booked 3, scheduled 3, signed 2, coming 2, helping 3, who 1",
-         "Who is working on Thursday?", uses=("program",),
-         must_not=("worked", "came", "attended", "showed", "served") + NOTS),
+    spec(I.SHIFT_DETAILS, "when 2, where 3, time 3, start 2, begin 2, end 1, next 2, covered 3, "
+         "enough 3, open 2, places 1, many 1, staffed 3, full 2, location 3, located 3, held 2, "
+         "place 1, spots 1", "When is the next Homework help?", needs=("shift",),
+         uses=("role",), volunteer=True),
+    spec(I.WHO_WORKING, "working 4, booked 3, scheduled 3, signed 2, coming 2, helping 3, who 1, "
+         "shift 0, anything 1", "Who is working on Thursday?", uses=("program",), tense=FUTURE,
+         negation=INVERT),
     spec(I.ATTENDED, "show 3, came 3, attended 4, worked 3, turned 2, served 2, who 1, many 1, "
-         "volunteer 0, people 0",
-         "How many people showed up last week?", uses=("program", "shift"),
-         must_not=("working", "coming", "scheduled", "booked", "missed", "absent") + NOTS),
+         "volunteer 0, people 0, working 2",
+         "How many people showed up last week?", uses=("program", "shift"), tense=PAST,
+         must_not=("coming", "scheduled", "booked", "missed", "absent") + NOTS),
     spec(I.MISSED_SHIFTS, "miss 3, show 3, absent 4, skipped 3, shift 1, who 1, volunteer 0, "
-         "turn 1", "Who missed shifts last month?", negation=PHRASE,
+         "turn 1", "Who missed shifts last month?", negation=PHRASE, tense=PAST,
+         must_not=SUPERLATIVES,
          not_with=("show", "turn", "come", "came"),
          must_have=("missed", "miss", "misses", "missing", "absent", "skipped", "skip", "not",
                     "no", "never", "noshow", "noshows")),
     spec(I.TOP_VOLUNTEERS, "top 3, most 2, best 2, thank 3, hour 1, who 1, volunteer 1, "
-         "serve 1, worked 1", "Who are our top volunteers?", number=True),
+         "serve 1, worked 1", "Who are our top volunteers?", number=True, tense=PAST),
+    spec(I.RANK, "most 4, fewest 4, least 4, highest 4, lowest 4, biggest 4, best 4, worst 4, "
+         "busiest 4, quietest 4, youngest 4, oldest 4, which 1, program 1, day 1, hour 1, "
+         "open 1, help 1, short 1, "
+         "places 1, spots 1, attendance 1, missed 1, miss 1, shift 0, need 0, show 0, "
+         "noshows 1, who 0, volunteer 0, person 0, weekday 1", "Which program has the most hours?",
+         must_have=SUPERLATIVES, negation=PHRASE, not_with=("show", "shows")),
     spec(I.TOTAL_HOURS, "hour 3, total 2, log 1, we 1, serve 1, work 1, volunteer 0",
-         "How many hours did we log last month?", uses=("program",)),
+         "How many hours did we log last month?", uses=("program",), tense=PAST),
     spec(I.HOURS_BY, "hour 3, by 0, per 0, each 0, breakdown 3, split 2, report 1, "
          "program 2, month 2, volunteer 2, skill 2, age 2", "Hours by program last quarter",
-         uses=("program",), must_have=("by", "per", "each", "breakdown", "split")),
+         uses=("program",), must_have=("by", "per", "each", "breakdown", "split"), tense=PAST),
     spec(I.COMPARE, "compare 5, versus 4, vs 4, against 2, with 0, hour 1, to 0",
          "Compare March with February", uses=("program",),
          must_have=("compare", "versus", "vs", "against")),
     spec(I.HOURS_VALUE, "value 4, worth 4, dollar 3, money 3, hour 1, volunteer 0, our 0",
-         "What is the value of our volunteer hours?", uses=("program",)),
+         "What is the value of our volunteer hours?", uses=("program",), tense=PAST),
     spec(I.VOLUNTEER_COUNT, "many 1, volunteer 2, people 1, active 2, count 3, number 2, we 1",
          "How many volunteers do we have?", time=False),
     spec(I.APPLICANTS_WAITING, "applicant 4, approved 3, waiting 2, applied 3, new 1, "
          "recruit 2, pending 2, approval 3", "Which applicants are waiting?", time=False),
+    spec(I.STEP_MISSING, "need 2, still 2, missing 3, done 1, finished 1, completed 1, yet 1, "
+         "waiting 1, who 1, has 0, had 0", "Who still needs a background check?",
+         needs=("step",), time=False, negation=PHRASE,
+         not_with=("done", "finished", "completed", "had", "passed", "got"),
+         must_have=("need", "needs", "still", "missing", "yet", "waiting", "not", "no",
+                    "without")),
     spec(I.EXPIRING_CERTIFICATES, "expire 4, certificate 2, renew 4, ending 1, soon 1, need 0",
          "Which certificates expire soon?", uses=("certificate",), time=False,
          must_not=("expired", "lapsed", "outdated")),
@@ -169,19 +227,22 @@ INTENTS: tuple[IntentSpec, ...] = (
     spec(I.COVERAGE_RATE, "coverage 3, rate 2, fill 3, often 2, program 2, percent 2, "
          "shift 0, many 0, did 0, we 0", "What is the coverage rate by program?",
          uses=("program",)),
-    spec(I.PROGRAM_SUMMARY, "program 1, doing 2, going 1, status 2, overview 3",
+    spec(I.PROGRAM_SUMMARY, "program 1, doing 2, going 1, status 2, overview 3, covered 3, "
+         "do 1, did 1, enough 2",
          "How is Food pantry doing?", needs=("program",)),
     spec(I.SHIFT_LIST, "shift 3, schedule 2, calendar 3, happening 3, planned 2, coming 1, "
-         "upcoming 2, on 0", "What shifts are next month?", uses=("program",)),
+         "upcoming 2, on 0", "What shifts are next month?", uses=("program",), tense=FUTURE),
     spec(I.MY_HOURS, "my 3, i 2, me 2, hour 3, goal 3, done 1, close 0, until 2, left 2, "
          "remaining 2, more 1, need 1, reach 2, far 2", "How many hours have I done?",
-         number=True, volunteer=True, must_not=("we", "our", "us")),
-    spec(I.MY_NEXT_SHIFT, "my 3, i 2, me 2, next 2, shift 2, schedule 2",
-         "When is my next shift?", time=False, volunteer=True),
+         number=True, volunteer=True, must_not=("we", "our", "us"), tense=PAST),
+    spec(I.MY_NEXT_SHIFT, "my 3, i 2, me 2, next 2, shift 2, schedule 2, where 2, time 1",
+         "When is my next shift?", time=False, volunteer=True, tense=FUTURE),
     spec(I.OPEN_SHIFTS, "open 3, available 2, shift 1, sign 4, join 2, can 0, i 0",
-         "What shifts are open?", uses=("program",), volunteer=True, must_not=("signed",)),
+         "What shifts are open?", uses=("program",), volunteer=True, must_not=("signed",),
+         tense=FUTURE),
     spec(I.HELP, "", "How do I add a repeating shift?",
          uses=("person", "program", "shift", "skill", "certificate", "area"), volunteer=True),
+    spec(I.GREETING, "", "Hello", volunteer=True),
     spec(I.ACTION, "", "Book Daniel for Saturday",
          uses=("person", "program", "shift", "skill", "certificate", "area", "age"),
          volunteer=True),

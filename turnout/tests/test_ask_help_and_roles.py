@@ -99,6 +99,11 @@ PHRASINGS: dict[str, tuple[str, str, str]] = {
         "how can I undo a mistake",
         "how do I revert a change I made by accident",
     ),
+    "Change your PIN": (
+        "how do I change my pin",
+        "how can I reset my PIN",
+        "how do I get a new pin",
+    ),
     "Use Ask and keyboard shortcuts": (
         "how do I use Ask",
         "where are the keyboard shortcuts",

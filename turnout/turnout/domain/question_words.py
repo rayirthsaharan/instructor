@@ -123,6 +123,44 @@ GROUP_WORDS = {"program": "program", "programs": "program", "month": "month",
                "ages": "age_band"}  # fmt: skip
 
 
+# Tense. A question in the past ("did", "been", "came") is never answered with shifts to come,
+# and one about what is coming ("will") never with what already happened.
+PAST_WORDS = _words(
+    "did done was were been had worked came attended missed showed served logged ago went "
+    "yesterday skipped turned volunteered"
+)
+FUTURE_WORDS = _words("will upcoming coming")
+
+# A volunteer's words for themself; read as their own name when nothing else fits.
+SELF_WORDS = _words("i me my myself mine")
+
+# A whole question made only of these words is a greeting: Ask answers with examples.
+GREETING_WORDS = _words(
+    "hello hi hey thanks thank you help good morning afternoon evening there ok okay please "
+    "cheers yo start hiya"
+)
+
+# Superlatives ("which program has the MOST hours") and what can be ranked.
+MOST_WORDS = _words("most highest biggest best busiest oldest")
+FEWEST_WORDS = _words("fewest least lowest worst quietest youngest")
+RANK_MEASURES = {"hour": "hours", "hours": "hours", "open": "open", "help": "open",
+                 "short": "open", "places": "open", "spots": "open", "spot": "open",
+                 "attendance": "attendance", "attended": "attendance", "missed": "missed",
+                 "noshows": "missed", "absences": "missed", "misses": "missed",
+                 "shifts": "shifts"}  # fmt: skip
+RANK_GROUPS = {"program": "program", "programs": "program", "day": "day", "days": "day",
+               "weekday": "day", "who": "volunteer", "volunteer": "volunteer",
+               "person": "volunteer", "shift": "shift"}  # fmt: skip
+
+# Things Ask does not answer, with the reason it gives.
+UNSUPPORTED = {
+    "birthday": "Ask does not answer questions about birthdays.",
+    "birthdays": "Ask does not answer questions about birthdays.",
+    "salary": "Turnout does not keep pay.",
+    "weather": "Turnout does not know the weather.",
+}
+
+
 def stem(word: str) -> str:
     """Crude stem: drive, drives, driver, drivers and driving all become 'driv'.
 

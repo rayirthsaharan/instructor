@@ -135,6 +135,10 @@ def when_words(when: TimeSpec) -> str:
     """
     if when.label:
         return f"{when.label} {when.part}" if when.part else when.label
+    if when.part and when.start != when.end:  # "in the evening": the coming week's evenings
+        return (
+            f"in the {when.part}, {format_short_date(when.start)} to {format_short_date(when.end)}"
+        )
     if when.start == when.end:
         day = when.start
         weekday = f"{WEEKDAYS[day.weekday()]} {when.part}".strip()

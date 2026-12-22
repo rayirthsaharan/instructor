@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import date
 from difflib import SequenceMatcher
 
 from turnout.domain.formatting import MONTHS, WEEKDAYS
@@ -20,10 +21,19 @@ from turnout.domain.question_words import (
     AGE_GROUPS,
     COMMON_WORDS,
     CONTRACTIONS,
+    FEWEST_WORDS,
+    FUTURE_WORDS,
+    GREETING_WORDS,
     GROUP_WORDS,
+    MOST_WORDS,
     NAME_SLOT_WORDS,
     NEGATIONS,
+    PAST_WORDS,
+    RANK_GROUPS,
+    RANK_MEASURES,
+    SELF_WORDS,
     STOP_WORDS,
+    UNSUPPORTED,
     _words,
     stem,
 )
@@ -63,6 +73,8 @@ class Vocabulary:
     help_topics: tuple[HelpTopic, ...] = TOPICS
     areas: tuple[str, ...] = ()
     roles: tuple[str, ...] = ()  # role names on shifts: Driver, Tutor ...
+    steps: tuple[str, ...] = ()  # applicant checks: Background check, Interview ...
+    me: tuple[int, str] | None = None  # the asker, when "I" and "my" should mean them
 
 
 @dataclass(frozen=True)
@@ -85,6 +97,8 @@ class Work:
     notes: list[str] = field(default_factory=list)
     age: tuple[int, int] | None = None
     number: int | None = None
+    today: date | None = None
+    tense: str = ""
 
     @property
     def texts(self) -> list[str]:
@@ -123,11 +137,13 @@ def asks_vocabulary(vocab: Vocabulary) -> set[str]:
     """Words Ask itself uses (not everyday English): a word outside this is "not recognized"."""
     known = set(STOP_WORDS | NEGATIONS | set(ACTION_WORDS) | set(GROUP_WORDS) | AGE_BELOW)
     known |= AGE_ABOVE | set(AGE_GROUPS) | {"or", "and", "than", "years", "old"}
+    known |= MOST_WORDS | FEWEST_WORDS | set(RANK_MEASURES) | set(RANK_GROUPS) | PAST_WORDS
+    known |= FUTURE_WORDS | SELF_WORDS | GREETING_WORDS | set(UNSUPPORTED)
     known |= {w for spec in INTENTS for w, _ in spec.words}
     known |= {m.lower() for m in MONTHS} | {d.lower() for d in WEEKDAYS}
     known |= set(_TIME_WORDS)
     known |= {w for t in vocab.help_topics for w in topic_words(t.title + " " + t.keywords)}
-    names = [*vocab.skills, *vocab.certificates, *vocab.areas, *vocab.roles]
+    names = [*vocab.skills, *vocab.certificates, *vocab.areas, *vocab.roles, *vocab.steps]
     names += [n for _, n in (*vocab.programs, *vocab.shifts, *vocab.people)]
     for name in names:
         known |= set(tokenize(name))
@@ -161,6 +177,7 @@ def find_phrases(work: Work, vocab: Vocabulary, known: set[str]) -> None:
     named += [("certificate", n, [None]) for n in vocab.certificates]
     named += [("skill", n, [None]) for n in vocab.skills]
     named += [("area", n, [None]) for n in vocab.areas]
+    named += [("step", n, [None]) for n in vocab.steps]
     people: dict[str, list[int | None]] = {}
     shown: dict[str, str] = {}
     for pid, name in vocab.people:
@@ -282,73 +299,3 @@ def _add_people(
             work.notes.append(f"I read '{typed}' as {name}.")
     elif people:
         work.choices.extend(Entity("person", n, pid, at=i) for pid, n in people.items())
-
-
-# ----- ages and plain numbers
-def _number(word: str) -> int | None:
-    """A whole number from 1 to 999, otherwise None."""
-    return int(word) if word.isdigit() and 0 < int(word) < 1000 else None
-
-
-def find_age(work: Work) -> None:
-    """'under 18', 'younger than 16', 'over 65', '18 or older', 'aged 16', 'is 16', 'minors'."""
-    t, free = work.texts, set(work.free())
-
-    def at(i: int) -> str:
-        return t[i] if i in free and 0 <= i < len(t) else ""
-
-    for i in sorted(free):
-        word, found, used = t[i], None, [i]
-        if word in AGE_GROUPS:
-            found = AGE_GROUPS[word]
-        elif word in AGE_BELOW | AGE_ABOVE:
-            j = i + 1 + (at(i + 1) == "than")
-            if (n := _number(at(j))) is not None:
-                found = (0, n - 1) if word in AGE_BELOW else (n + 1, 200)
-                used = list(range(i, j + 1))
-        elif (n := _number(word)) is not None and n <= 120:
-            if at(i + 1) == "or" and at(i + 2) in AGE_BELOW | AGE_ABOVE | {"more", "less"}:
-                found = (0, n) if at(i + 2) in AGE_BELOW | {"less"} else (n, 200)
-                used = [i, i + 1, i + 2]
-            elif at(i - 1) in ("aged", "age", "is", "are", "turning") or at(i + 1) == "years":
-                found = (n, n)
-                used = [i - 1, i] if at(i - 1) in ("aged", "age", "turning") else [i]
-                used += [i + 1, i + 2] if at(i + 1) == "years" and at(i + 2) == "old" else []
-        if found is not None:
-            low, high = found
-            label = (f"under {high + 1}" if low == 0 else f"{low} or older" if high >= 200
-                     else str(low) if low == high else f"{low} to {high}")  # fmt: skip
-            work.age = found
-            work.entities.append(Entity("age", label, at=i))
-            work.taken.update(used)
-            return
-
-
-def find_number(work: Work) -> None:
-    """The first plain number left ("hours until 40", "top 5"), kept for intents that use one."""
-    for i in work.free():
-        if (n := _number(work.texts[i])) is not None:
-            work.number = n
-            work.taken.add(i)
-            return
-
-
-def scope_negations(work: Work, negations: list[int]) -> bool:
-    """Each "not" turns around the next certificate, skill, area or age after it.
-
-    Returns True when a "not" is left that applies to nothing named ("who isn't free").
-    """
-    left = False
-    conditions = sorted((e.at, n) for n, e in enumerate(work.entities)
-                        if e.kind in ("certificate", "skill", "area", "age"))  # fmt: skip
-    for pos in negations:
-        if {"free", "available"} & set(work.texts[pos + 1 : pos + 3]):
-            left = True  # "not free" is about the time, not about a skill named later
-            continue
-        target = next((n for at, n in conditions if at > pos), None)
-        if target is None or work.entities[target].negated:
-            left = True
-            continue
-        e = work.entities[target]
-        work.entities[target] = Entity(e.kind, e.value, e.id, True, e.at)
-    return left

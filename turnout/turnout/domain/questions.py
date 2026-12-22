@@ -24,6 +24,15 @@ from dataclasses import dataclass
 from datetime import date
 from difflib import SequenceMatcher
 
+from turnout.domain.question_details import (
+    find_age,
+    find_number,
+    find_rank,
+    find_self,
+    is_greeting,
+    scope_negations,
+    tense_of,
+)
 from turnout.domain.question_help import TITLE_IGNORE, HelpTopic, as_question, pick_topic
 from turnout.domain.question_intents import INTENTS, INVERT, NO_NOT, PHRASE, Intent, IntentSpec
 from turnout.domain.question_names import (
@@ -31,14 +40,11 @@ from turnout.domain.question_names import (
     Vocabulary,
     Work,
     asks_vocabulary,
-    find_age,
-    find_number,
     find_phrases,
     find_roles,
     find_single_names,
     find_skill_words,
     known_words,
-    scope_negations,
     split_words,
     tokenize,
 )
@@ -49,6 +55,7 @@ from turnout.domain.question_words import (
     GROUP_WORDS,
     NEGATIONS,
     STOP_WORDS,
+    UNSUPPORTED,
     stem,
 )
 
@@ -94,6 +101,8 @@ class Reading:
     action: str = ""  # for an order: "book", "remove", "edit" ...
     group: str = ""  # for "hours by ...": program, month, volunteer, skill or age_band
     rest: tuple[str, ...] = ()  # for an order: the other words, to pick the right screen
+    tense: str = ""  # "past" ("did", "been") or "future" ("will"), from the words typed
+    rank: tuple[str, str, str] = ("", "", "")  # ("most", "program", "hours") for a ranking
 
     @property
     def understood(self) -> bool:
@@ -140,6 +149,11 @@ def _unusable(spec: IntentSpec, work: Work, time: TimeFound, negations: list[int
         out.append("times")
     if work.number is not None and not spec.number:
         out.append(str(work.number))
+    when = time.when
+    if when and work.today and spec.tense and spec.time:  # "who came" + a day still to come
+        too_early = spec.tense == "future" and when.end < work.today
+        if too_early or (spec.tense == "past" and when.start > work.today):
+            out.append("tense")
     if _not_allowed_here(spec, work, negations):
         out.append("not")
     return out
@@ -160,9 +174,15 @@ def _score(spec: IntentSpec, work: Work, time: TimeFound, negations: list[int],
         return 0, 0
     if words & set(spec.must_not) or (spec.must_have and not words & set(spec.must_have)):
         return 0, 0  # "expired" means already ended: not the same question as "expiring"
+    if spec.tense and work.tense and spec.tense != work.tense:
+        return 0, 0  # "has Uma been coming" is about the past: not about shifts to come
     stems = {stem(work.texts[i]) for i in work.free()}
     own = {stem(w) for w, _ in spec.words}
-    points = sum(w for word, w in spec.words if stem(word) in stems)
+    best: dict[str, int] = {}  # each stem counts once ("worked" and "working" are one word)
+    for word, w in spec.words:
+        if stem(word) in stems:
+            best[stem(word)] = max(best.get(stem(word), 0), w)
+    points = sum(best.values())
     points += 3 * len(spec.needs)
     points += 2 * len({e.kind for e in work.entities if e.kind in spec.uses} - set(spec.needs))
     points += 1 if (time.when or time.several) and spec.time else 0
@@ -184,10 +204,11 @@ class _Builder:
                  when: TimeSpec | None) -> None:  # fmt: skip
         self.text, self.vocab, self.work, self.time, self.when = text, vocab, work, time, when
         self.own_words = asks_vocabulary(vocab)
+        self.reasons: list[str] = []  # why Ask does not answer this ("birthdays")
 
     def make(self, intent: Intent | None, confidence: float, unused: list[str],
              problems: list[str], **extra: object) -> Reading:  # fmt: skip
-        problems = [*self.time.problems, *problems]
+        problems = [*self.time.problems, *self.reasons, *problems]
         understood = intent is not None and not (unused or problems or self.work.choices)
         pool = (
             tuple(as_question(t) for t in self.vocab.help_topics) if intent is Intent.HELP else ()
@@ -206,25 +227,34 @@ def read_question(
     text: str, vocab: Vocabulary, today: date, removed: frozenset[str] = frozenset()
 ) -> Reading:
     """Understand a question. Entities listed in `removed` (by tag id) are ignored."""
-    work = Work(split_words(text))
+    work = Work(split_words(text), today=today, tense="")
+    work.tense = tense_of(work.texts)
+    if is_greeting(work.texts):  # "hello", "thanks", "help", or nothing typed
+        return _Builder(text, vocab, work, TimeFound(), None).make(Intent.GREETING, 1.0, [], [])
     known = known_words(vocab)
     find_roles(work, vocab)
     find_phrases(work, vocab, known)
-    time = find_time(work.texts, today, work.taken)
+    time = find_time(work.texts, today, work.taken, past=work.tense == "past")
     work.taken |= time.used
     if "when" in removed:
         time = TimeFound(used=time.used)
     find_skill_words(work, vocab, known)
     find_single_names(work, vocab, known)
+    find_self(work, vocab)
     find_age(work)
     negations = [i for i in work.free() if work.texts[i] in NEGATIONS]
     work.taken |= set(negations)
     not_free = scope_negations(work, negations)
     work.entities = [e for e in work.entities if e.tag_id not in removed]
     build = _Builder(text, vocab, work, time, time.when)
-    if not work.words:
-        return build.make(None, 0.0, [], [])
+    build.reasons = [UNSUPPORTED[w] for w in dict.fromkeys(work.texts) if w in UNSUPPORTED]
     how_to = _how_to_positions(work.texts)
+    if (
+        how_to
+        and work.texts[min(how_to)] == "where"
+        and any(e.kind in ("shift", "program", "person") for e in work.entities)
+    ):
+        how_to = set()  # "where is Homework help" asks about the shift, not how to use Turnout
     if how_to:
         return _how_to(work, vocab, how_to, negations, build)
     action = None if _CODE.search(text) else _action_position(work)  # code is never an order
@@ -239,6 +269,16 @@ def read_question(
     scored = [(*_score(s, work, time, negations, leftover), n, s) for n, s in enumerate(INTENTS)
               if s.intent not in (Intent.HELP, Intent.ACTION)]  # fmt: skip
     possible = [x for x in scored if x[0] >= MIN_SCORE]
+    if not possible and work.tense and not negations:  # would the other tense fit? Say so.
+        work.tense = ""
+        retry = [(*_score(s, work, time, negations, leftover), n, s) for n, s in enumerate(INTENTS)
+                 if s.intent not in (Intent.HELP, Intent.ACTION)]  # fmt: skip
+        fits = [x for x in retry if x[0] >= MIN_SCORE and x[3].tense]
+        if fits:
+            spec = max(fits, key=lambda x: (x[1], x[0], -x[2]))[3]
+            side = "what is still to come" if spec.tense == "future" else "what already happened"
+            return build.make(spec.intent, 0.5, [], [f"This kind of question is about {side}, "
+                              "so I can't answer it in that tense."])  # fmt: skip
     if not possible:
         return _lookup(work, time, negations, leftover, build)
     points, net, _, spec = max(possible, key=lambda x: (x[1], x[0], -x[2]))
@@ -250,7 +290,8 @@ def read_question(
         spec.intent, confidence, unused, problems,
         negated=not_free and bool(negations) and spec.negation == INVERT,
         periods=tuple(time.several) if spec.intent is Intent.COMPARE else (),
-        group=group if spec.intent is Intent.HOURS_BY else "",
+        group=group if spec.intent is Intent.HOURS_BY else "", tense=work.tense,
+        rank=find_rank(work) if spec.intent is Intent.RANK else ("", "", ""),
     )  # fmt: skip
 
 
@@ -313,6 +354,14 @@ def _account(work: Work, spec: IntentSpec, leftover: list[int], time: TimeFound,
             )
         elif thing == "times":
             problems.append(f"The question names more than one time: {time.several_words}.")
+        elif thing == "tense":
+            side = "in the past" if spec.tense == "future" else "still to come"
+            problems.append(f"That time is {side}, which this kind of question cannot use.")
+        elif spec.intent is Intent.RANK and any(
+            e.value == thing and e.kind in ("role", "certificate", "skill") for e in work.entities
+        ):
+            problems.append("Ask can't say who is best at something. Open a shift's Who to ask "
+                            "to see people ranked for a place.")  # fmt: skip
         elif thing == "not":
             problems.append("I cannot answer this kind of question with 'not' in it yet.")
         else:
