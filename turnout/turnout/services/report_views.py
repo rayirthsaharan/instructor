@@ -49,6 +49,7 @@ class ReportRow:
     chart_value: float
     compare_value: float | None
     change_label: str  # "up 12%" or "" when nothing to compare
+    compare_period: str = ""  # For month rows: the month compared with, such as "October 2026"
 
 
 @dataclass(frozen=True)

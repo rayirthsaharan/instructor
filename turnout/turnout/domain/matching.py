@@ -20,7 +20,7 @@ from turnout.domain.constants import (
     WEIGHT_TOTAL,
 )
 from turnout.domain.eligibility import Exclusion, first_exclusion
-from turnout.domain.formatting import format_month_year, join_words, plural
+from turnout.domain.formatting import format_short_month_year, join_words, plural
 from turnout.domain.models import Shift, ShiftRole, Volunteer, VolunteerStats
 
 
@@ -224,7 +224,11 @@ def _history(stats: VolunteerStats) -> str:
 
 
 def _summary(volunteer: Volunteer, stats: VolunteerStats, ctx: RoleContext) -> str:
-    """One short paragraph for the Who to ask list."""
+    """One short line of reasons for the Who to ask list.
+
+    It says what the score bars do not: attendance history, the certificate and its end date,
+    and any preferred skill the person lacks. It never repeats the five bars.
+    """
     parts = [_history(stats) + "."]
     role = ctx.role
     if role.certificate_type:
@@ -235,13 +239,11 @@ def _summary(volunteer: Volunteer, stats: VolunteerStats, ctx: RoleContext) -> s
         ]
         if valid:
             parts.append(
-                f"{role.certificate_type} valid to {format_month_year(valid[0].expires_on)}."
+                f"{role.certificate_type} valid to {format_short_month_year(valid[0].expires_on)}."
             )
     missing = sorted(role.preferred_skills - volunteer.skills)
     if missing:
         parts.append(f"No {join_words([m.lower() for m in missing])}.")
-    elif role.preferred_skills or role.required_skills:
-        parts.append("Has every skill.")
     return " ".join(parts)
 
 

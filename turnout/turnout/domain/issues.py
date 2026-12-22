@@ -29,11 +29,16 @@ class Issue:
     message: str
     code: str
     kind: Kind = Kind.SYNTAX
+    # Another record the issue is about (the person who already has this email), so a screen
+    # can open it without reading the message text.
+    related_id: int | None = None
 
 
-def error(field: str, code: str, message: str, kind: Kind = Kind.SYNTAX) -> Issue:
-    """Make an error issue."""
-    return Issue(field, Level.ERROR, message, code, kind)
+def error(
+    field: str, code: str, message: str, kind: Kind = Kind.SYNTAX, related_id: int | None = None
+) -> Issue:
+    """Make an error issue. related_id names another record the screen can open."""
+    return Issue(field, Level.ERROR, message, code, kind, related_id)
 
 
 def warning(field: str, code: str, message: str, kind: Kind = Kind.SEMANTIC) -> Issue:

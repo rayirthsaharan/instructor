@@ -29,8 +29,6 @@ from turnout.domain.security import hash_secret
 from turnout.services.app import AppContext
 
 SEED = 2027
-AT_RISK_FIRST = date(2026, 12, 3)
-AT_RISK_LAST = date(2027, 2, 4)
 WEEK_ONE_END = date(2027, 4, 18)
 _SPECIAL = ("maya", "daniel", "priya", "luis", "atrisk")
 
@@ -60,6 +58,7 @@ class _Builder:
         self.busy: dict[int, list[tuple[datetime, datetime]]] = {}
         self.acc: dict[str, float] = {}
         self.counter = 0
+        self.short_acc: dict[str, float] = {}
 
     def run(self) -> None:
         """All the steps, in order."""
@@ -173,11 +172,22 @@ class _Builder:
         for day in (date(2027, 2, 20), date(2027, 3, 6), date(2027, 4, 3)):
             self._attended("park", day, "Crew", maya)
         self._attended("sorting", date(2027, 3, 18), "Packer", maya)
-        day = AT_RISK_FIRST
-        while day <= AT_RISK_LAST:
-            for vid in self.tags["atrisk"]:
-                self._attended("sorting", day, "Packer", vid)
+        self._at_risk_history()
+
+    def _at_risk_history(self) -> None:
+        """Three regulars who stopped coming, each in a different way (different habits and dates)."""
+        weekly, fortnightly, park = self.tags["atrisk"]
+        day = date(2026, 12, 3)  # Every Thursday, stopped in early February.
+        while day <= date(2027, 2, 4):
+            self._attended("sorting", day, "Packer", weekly)
             day += timedelta(days=7)
+        day = date(2026, 10, 5)  # Every second Monday, stopped in late January.
+        while day <= date(2027, 1, 25):
+            self._attended("restock", day, "Stocker", fortnightly)
+            day += timedelta(days=14)
+        for occ in self.occs:  # Park cleanups (first and third Saturdays), stopped in February.
+            if occ.template.key == "park" and date(2026, 9, 5) <= occ.day <= date(2027, 2, 20):
+                self._attended("park", occ.day, "Crew", park)
 
     def _can_serve(self, vid: int, role: str, day: date) -> bool:
         """Is this person a sensible random choice for a role on a past day?"""
@@ -212,10 +222,13 @@ class _Builder:
             if not occ.is_past:
                 continue
             t, key = occ.template, (occ.template.key, occ.day)
+            # Most shifts end up full. A few are short: one role misses a few people.
+            short_role = self._short_role(t)
             for role in t.roles:
-                target = round(role.needed * t.fill + self.rnd.uniform(-0.8, 0.8))
-                target = max(0, min(role.needed, target))
-                room = target - self.taken.get((*key, role.name), 0)
+                target = role.needed
+                if role.name == short_role:
+                    target = max(0, role.needed - self._deficit(role.needed))
+                room = max(0, target - self.taken.get((*key, role.name), 0))
                 pool = [
                     v
                     for v in self.specs
@@ -223,6 +236,18 @@ class _Builder:
                 ]
                 for vid in pick(self.rnd, pool, room, self.weights):
                     self._record(occ, role.name, vid)
+
+    def _short_role(self, t: Template) -> str | None:
+        """The role that goes short on this shift, or None. Each template gets its exact rate."""
+        self.short_acc[t.key] = self.short_acc.get(t.key, 0.0) + (1 - t.fill)
+        if self.short_acc[t.key] < 1:
+            return None
+        self.short_acc[t.key] -= 1
+        return self.rnd.choice(t.roles).name
+
+    def _deficit(self, needed: int) -> int:
+        """How many people a short role is missing: a quarter to a half of its places."""
+        return self.rnd.randint(max(1, needed // 4), max(2, needed // 2))
 
     def _record(self, occ: Occurrence, role: str, vid: int) -> None:
         """Book one past person with a random but reproducible outcome."""
@@ -233,9 +258,11 @@ class _Builder:
             return
         minutes, note = occ.minutes, ""
         roll = self.rnd.random()
-        if roll < 0.06:
-            minutes -= 30
-        elif roll > 0.96:
+        if roll < 0.15:
+            minutes -= 30  # left early
+        elif roll < 0.35:
+            minutes -= 15
+        elif roll > 0.97:
             minutes, note = minutes + 30, "Stayed to help clean up."
         self._book(*key, role, vid, status, minutes, note)
 

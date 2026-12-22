@@ -1,0 +1,3 @@
+# What Turnout needs to run. Exact versions, so every computer behaves the same.
+# Essentials is the part of Qt that Turnout uses (windows, painting, PDF writing).
+PySide6-Essentials==6.12.1

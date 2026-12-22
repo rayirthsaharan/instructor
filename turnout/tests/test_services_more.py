@@ -118,6 +118,7 @@ def test_backup_list_prune_and_restore(empty: AppContext) -> None:
     done = empty.backups.restore(oldest_kept)
     assert done.ok
     assert any(p.name.startswith("before-restore-") for p in empty.backups.folder.iterdir())
+    assert empty.backups.list()[0].label == "Before the last restore"
     assert empty.env.people.get(vid) is not None  # the live connection still works
 
 

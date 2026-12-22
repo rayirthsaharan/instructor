@@ -13,6 +13,7 @@ from turnout.storage.codec import dt_from, dt_text
 from turnout.storage.database import Database, RowLike
 
 _FILLING = tuple(s.value for s in FILLING_BOOKING)
+_PLANNED = (*_FILLING, "no_show", "excused")
 
 
 def _shift(r: RowLike) -> Shift:
@@ -126,6 +127,18 @@ class ShiftRepo:
         if role_ids is None:
             return counts
         return {rid: counts.get(rid, 0) for rid in role_ids}
+
+    def planned(self) -> dict[int, int]:
+        """People who were booked per role, counting those who did not come.
+
+        Used to judge whether a past shift was short: a no-show was still a booked place.
+        """
+        marks = ",".join("?" for _ in _PLANNED)
+        rows = self.db.rows(
+            f"SELECT role_id, count(*) AS n FROM booking WHERE status IN ({marks}) GROUP BY role_id",  # noqa: S608
+            _PLANNED,
+        )
+        return {r["role_id"]: r["n"] for r in rows}
 
     def insert(
         self, parsed: ParsedShift, starts: datetime, ends: datetime, series_id: int | None

@@ -14,6 +14,7 @@ from turnout.domain.formatting import (
     format_hours,
     format_time,
     format_time_range,
+    hours_text,
     join_words,
     plural,
 )
@@ -109,7 +110,7 @@ class VolunteerService:
             goal_hours=goal,
             progress_label=f"{format_hours(stats.minutes)} of {format_hours(goal * 60)} hours"
             if goal
-            else f"{format_hours(stats.minutes)} hours",
+            else hours_text(stats.minutes),
             progress_share=min(1.0, done / goal) if goal else 0.0,
             goal_text="toward your school goal" if goal else "served so far",
             next_shift=(
@@ -206,7 +207,7 @@ class VolunteerService:
         rows = tuple(
             MyHoursRow(
                 format_date(r.shift.starts_at), r.shift.title, r.role_name,
-                f"{format_hours(r.booking.minutes or 0)} hours", "Attended",
+                hours_text(r.booking.minutes or 0), "Attended",
             )
             for r in reversed(self.env.bookings.for_volunteer(me.id))
             if r.booking.status is BookingStatus.ATTENDED

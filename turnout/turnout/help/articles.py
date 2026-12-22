@@ -30,11 +30,10 @@ TOPIC_ALIASES: dict[str, str] = {
     "import_people": "add_people",
     "person": "people",
     "start": "getting_started",
-    "sign_in": "getting_started",
+    "sign_in": "signing_in",
+    "applicants": "people",
     "help": "using_help",
-    "ask": "ask",
 }
-VOLUNTEER_ALIASES: dict[str, str] = {"help": "using_help", "ask": "ask"}
 
 
 def visible_to(role: str) -> tuple[Article, ...]:
@@ -45,6 +44,7 @@ def visible_to(role: str) -> tuple[Article, ...]:
 
 def find_article(key: str, role: str) -> Article | None:
     """The article for a help topic or key, or None when this role may not read it."""
+    key = key.replace("-", "_")  # screens write topics like "new-shift"
     key = TOPIC_ALIASES.get(key, key)
     return next((a for a in visible_to(role) if a.key == key), None)
 

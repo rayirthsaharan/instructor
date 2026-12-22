@@ -39,7 +39,9 @@ class Template:
     end: time
     roles: tuple[ParsedRole, ...]
     happens: Callable[[date], bool]
-    fill: float  # Share of places taken on past shifts.
+    fill: (
+        float  # Share of past shifts that were completely full; the rest were a place or two short.
+    )
     attend: float  # Share of those who came.
 
 
@@ -62,20 +64,20 @@ def _park_saturday(day: date) -> bool:
 
 TEMPLATES: tuple[Template, ...] = (
     Template("restock", "Food pantry", "Shelf restock", "Riverbend Pantry", 0, time(16), time(18),
-             (_role("Stocker", 4),), lambda d: True, 0.78, 0.94),
+             (_role("Stocker", 4),), lambda d: True, 0.78, 0.91),
     Template("homework", "Tutoring", "Homework help", "Eastside Library", 2, time(15, 30), time(18),
-             (_role("Tutor", 4, 0, "", (MATH,)),), lambda d: True, 0.92, 0.89),
+             (_role("Tutor", 4, 0, "", (MATH,)),), lambda d: True, 0.90, 0.90),
     Template("sorting", "Food pantry", "Food sorting", "Riverbend Pantry", 3, time(17), time(19),
-             (_role("Packer", 8),), lambda d: True, 0.8, 0.94),
+             (_role("Packer", 8),), lambda d: True, 0.82, 0.88),
     Template("distribution", "Food pantry", "Saturday distribution", "Riverbend Pantry", 5,
              time(8), time(11),
              (_role("Driver", 2, 18, DRIVER, (), (LIFTING, VAN)), _role("Packer", 6),
-              _role("Greeter", 2, 0, "", (SPANISH,))), lambda d: True, 0.74, 0.94),
+              _role("Greeter", 2, 0, "", (SPANISH,))), lambda d: True, 0.68, 0.91),
     Template("park", "Park care", "Park cleanup", "Mill Creek Park", 5, time(13), time(15),
-             (_role("Crew", 12),), _park_saturday, 0.72, 0.81),
+             (_role("Crew", 12),), _park_saturday, 0.64, 0.81),
     Template("seniors", "Senior visits", "Companion visits", "Maple Court", 4, time(10), time(12),
              (_role("Visitor", 6, 16),),
-             lambda d: (d - SENIOR_ANCHOR).days % 14 == 0, 0.85, 0.97),
+             lambda d: (d - SENIOR_ANCHOR).days % 14 == 0, 0.86, 0.96),
 )  # fmt: skip
 
 PROGRAMS = {

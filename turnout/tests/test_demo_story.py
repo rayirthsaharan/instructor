@@ -67,11 +67,11 @@ def test_history_and_future(sample: AppContext) -> None:
 def test_week_coverage(sample: AppContext) -> None:
     week = sample.shifts.week_coverage()
     assert [(c.weekday, c.time_label, c.title, c.place) for c in week.shifts] == [
-        ("Mon", "4:00 pm to 6:00 pm", "Shelf restock", "Riverbend Pantry"),
-        ("Wed", "3:30 pm to 6:00 pm", "Homework help", "Eastside Library"),
-        ("Thu", "5:00 pm to 7:00 pm", "Food sorting", "Riverbend Pantry"),
-        ("Sat", "8:00 am to 11:00 am", "Saturday distribution", "Riverbend Pantry"),
-        ("Sat", "1:00 pm to 3:00 pm", "Park cleanup", "Mill Creek Park"),
+        ("Mon", "4:00 to 6:00 pm", "Shelf restock", "Riverbend Pantry"),
+        ("Wed", "3:30 to 6:00 pm", "Homework help", "Eastside Library"),
+        ("Thu", "5:00 to 7:00 pm", "Food sorting", "Riverbend Pantry"),
+        ("Sat", "8:00 to 11:00 am", "Saturday distribution", "Riverbend Pantry"),
+        ("Sat", "1:00 to 3:00 pm", "Park cleanup", "Mill Creek Park"),
     ]
     shape = [[(r.name, r.filled, r.needed) for r in c.roles] for c in week.shifts]
     assert shape == [
@@ -100,7 +100,7 @@ def test_who_to_ask_for_the_saturday_driver(sample: AppContext) -> None:
     ]  # fmt: skip
     assert [f.maximum for f in daniel.factors] == [35, 25, 15, 15, 10]
     assert "Attended 11 of 12 shifts" in daniel.summary
-    assert "Driver certificate valid to November 2027" in daniel.summary
+    assert "Driver certificate valid to Nov 2027" in daniel.summary
     assert "Last served 17 days ago" in " ".join(daniel.reasons)
     assert "New, no shifts yet" in priya.summary and priya.factors[3].points == 15
     assert "Attended 19 of 20 shifts" in luis.summary
@@ -184,7 +184,7 @@ def test_first_quarter_report(sample: AppContext) -> None:
     assert 50 <= result.totals.people <= 61
     for row in result.rows:
         assert 80 <= int(row.cells[3].rstrip("%")) <= 97
-    assert result.headline == "Food pantry earned over half of all volunteer hours."
+    assert result.headline == "Food pantry earned over half of all volunteer hours"
 
 
 def test_at_risk_expiring_and_gap(sample: AppContext) -> None:

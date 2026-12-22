@@ -177,11 +177,13 @@ class AtRiskRow:
     volunteer_id: int
     name: str
     last_served: date
-    last_served_label: str
+    last_served_label: str  # The date only, such as "February 4" (not a sentence).
     days_quiet: int
     usual_gap_days: int
     attended: int
-    reason: str  # "Usually serves every 7 days. It has been 38."
+    # The one full sentence to show, such as "Usually serves every 7 days. Last served February 4,
+    # 67 days ago."
+    reason: str
     message: str  # Text to copy.
 
 

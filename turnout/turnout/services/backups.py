@@ -62,6 +62,11 @@ class BackupService:
             except ValueError:
                 label = p.stem
             out.append(BackupInfo(p, label, max(1, p.stat().st_size // 1024)))
+        safety = sorted(self.folder.glob("before-restore-*.db"), reverse=True)[:1]
+        for p in safety:  # the copy made by the last restore, so a restore can be reversed
+            out.insert(
+                0, BackupInfo(p, "Before the last restore", max(1, p.stat().st_size // 1024))
+            )
         return tuple(out)
 
     def restore(self, path: Path) -> Result[None]:

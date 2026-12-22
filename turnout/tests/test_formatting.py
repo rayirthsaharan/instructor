@@ -17,8 +17,19 @@ def test_dates_and_times_in_house_style() -> None:
     assert f.format_time(time(12, 30)) == "12:30 pm"
     assert f.format_time(time(23, 59)) == "11:59 pm"
     assert f.format_time_range(datetime(2027, 4, 17, 8), datetime(2027, 4, 17, 11)) == (
-        "8:00 am to 11:00 am"
+        "8:00 to 11:00 am"
     )
+    assert f.format_time_range(datetime(2027, 4, 14, 15, 30), datetime(2027, 4, 14, 18)) == (
+        "3:30 to 6:00 pm"
+    )
+    assert f.format_time_range(datetime(2027, 4, 14, 11), datetime(2027, 4, 14, 13)) == (
+        "11:00 am to 1:00 pm"
+    )
+    assert f.format_time_range(datetime(2027, 4, 14, 22), datetime(2027, 4, 15, 2)) == (
+        "10:00 pm to 2:00 am"  # ends on a later day: both are kept
+    )
+    assert f.format_clock_range(time(7), time(12)) == "7:00 am to 12:00 pm"
+    assert f.format_clock_range(time(9), time(11, 30)) == "9:00 to 11:30 am"
 
 
 @pytest.mark.parametrize(

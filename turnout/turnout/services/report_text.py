@@ -37,7 +37,14 @@ def _short(day: date) -> str:
 def headline(
     measure: Measure, group_by: GroupBy, rows: Sequence[GroupFigures], total: Figures
 ) -> str:
-    """One sentence that says the main finding of the report."""
+    """The main finding of the report, worded as a title (no full stop at the end)."""
+    return _finding(measure, group_by, rows, total).rstrip(".")
+
+
+def _finding(
+    measure: Measure, group_by: GroupBy, rows: Sequence[GroupFigures], total: Figures
+) -> str:
+    """The finding as a sentence; headline() drops its final period."""
     if not rows or (total.attended == 0 and total.missed == 0 and total.places_filled == 0):
         return "No volunteer service was recorded in this period."
     noun = _NOUN[group_by]

@@ -106,6 +106,14 @@ def _match_name(tokens: list[str], name: str, consumed: set[int]) -> list[int] |
     return None
 
 
+_NOT_NAMES = (
+    {w.lower() for w in (*WEEKDAYS, *MONTHS)}
+    | {word for spec in INTENTS for word, _ in spec.words}
+    | {"when", "what", "which", "where", "who", "whom", "how", "many", "much", "does", "did"}
+    | {"have", "this", "that", "next", "last", "shift", "shifts", "today", "tomorrow", "week"}
+)  # Words that must never be mistaken, by a spelling guess, for someone's name.
+
+
 def _find_people(tokens: list[str], vocab: Vocabulary, consumed: set[int]) -> list[Entity]:
     """Find full names first, then a first or last name that only one person has."""
     found: list[Entity] = []
@@ -121,6 +129,8 @@ def _find_people(tokens: list[str], vocab: Vocabulary, consumed: set[int]) -> li
         if i in consumed or len(token) < 4:
             continue
         close = get_close_matches(token, list(parts), n=1, cutoff=0.8)
+        if close and close[0] != token and token in _NOT_NAMES:
+            continue  # "when" is not a misspelling of Wen, and "March" is not Marsh
         owners = dict(parts[close[0]]) if close else {}
         if len(owners) == 1 and not any(e.id in owners for e in found):
             ((pid, name),) = owners.items()

@@ -7,6 +7,7 @@ from datetime import datetime
 from turnout.domain.constants import EXPIRY_WARNING_DAYS
 from turnout.domain.formatting import (
     WEEKDAYS,
+    format_clock_range,
     format_date,
     format_date_long,
     format_hours,
@@ -14,6 +15,7 @@ from turnout.domain.formatting import (
     format_short_date,
     format_time,
     format_time_range,
+    hours_text,
     plural,
 )
 from turnout.domain.issues import Issue, error, warning
@@ -160,7 +162,7 @@ class PeopleService:
                     if upcoming
                     else "",
                     s.minutes / 60,
-                    f"{format_hours(s.minutes)} hours",
+                    hours_text(s.minutes),
                     flags,
                 )
             )
@@ -211,9 +213,7 @@ class PeopleService:
                         row.role_name,
                         when,
                         booking_word(b.status),
-                        f"{format_hours(b.minutes or 0)} hours"
-                        if b.status is BookingStatus.ATTENDED
-                        else "",
+                        hours_text(b.minutes or 0) if b.status is BookingStatus.ATTENDED else "",
                     )
                 )
         history.reverse()
@@ -234,7 +234,7 @@ class PeopleService:
             interests=tuple(sorted(p.interests)),
             certificates=tuple(cert_view(c, now) for c in p.certificates),
             availability=tuple(
-                f"{WEEKDAYS[a.weekday]}, {format_time(a.start)} to {format_time(a.end)}"
+                f"{WEEKDAYS[a.weekday]}, {format_clock_range(a.start, a.end)}"
                 for a in p.availability
             ),
             upcoming=tuple(upcoming),
@@ -247,7 +247,7 @@ class PeopleService:
                 for c in self.env.log.for_record("volunteer", p.id)
             ),
             hours=stats.minutes / 60,
-            hours_label=f"{format_hours(stats.minutes)} hours",
+            hours_label=hours_text(stats.minutes),
             attended=stats.attended,
             no_shows=stats.no_shows,
             reliability_label=f"Attended {stats.attended} of {plural(total, 'shift')}"

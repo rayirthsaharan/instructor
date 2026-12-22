@@ -63,7 +63,7 @@ REFERENCE_ARTICLES: tuple[Article, ...] = (
         (
             Step("Open Help from the menu.", "help"),
             Step(
-                "Type a word in the search box, such as backup, or pick an article from the list."
+                "Type a word in the search box, such as keyboard, or pick an article from the list."
             ),
             Step("Choose Show me beside a step to open the screen it describes."),
         ),

@@ -131,6 +131,7 @@ def check_email(email: str, ctx: VolunteerContext) -> list[Issue]:
                 "email_taken",
                 f"{owner[1]} already uses this email. Open {owner[1].split(' ')[0]}'s record?",
                 Kind.SEMANTIC,
+                related_id=owner[0],
             )
         ]
     return []

@@ -7,10 +7,12 @@ from datetime import date, datetime, time, timedelta
 from turnout.domain.formatting import (
     format_date,
     format_time,
+    hours_text,
     join_words,
     plural,
 )
 from turnout.domain.models import ShiftStatus
+from turnout.domain.question_intents import Intent
 from turnout.domain.questions import Reading
 from turnout.domain.report_math import GroupBy, Measure
 from turnout.services.ask_context import AskContext, Reply
@@ -47,8 +49,15 @@ def short_shifts(ask: AskContext, r: Reading, s: Session) -> Reply:
     head = (
         f"{plural(len(rows), 'shift')} {'is' if len(rows) == 1 else 'are'} short {label}."
         if rows
-        else f"Every shift is covered {label}."
+        else f"No shift is short {label}."
     )
+    if r.intent is Intent.OPEN_SHIFTS:
+        head = (
+            f"{plural(len(rows), 'shift')} {'has' if len(rows) == 1 else 'have'} open places "
+            f"{label}."
+            if rows
+            else f"No shift has open places {label}."
+        )
     return head, rows, Target("coverage", None, "Open Coverage")
 
 
@@ -66,7 +75,7 @@ def total_hours(ask: AskContext, r: Reading, s: Session) -> Reply:
     rows, result = ask.report(Measure.HOURS, GroupBy.PROGRAM, start, end)
     totals = result.totals
     return (
-        f"We logged {totals.hours_label} hours {label}, by "
+        f"We logged {hours_text(totals.hours * 60)} {label}, by "
         f"{plural(totals.people, 'person', 'people')}.",
         rows,
         Target("reports", None, "Open Reports"),
@@ -78,7 +87,7 @@ def coverage_rate(ask: AskContext, r: Reading, s: Session) -> Reply:
     start, end, _ = ask.span(r, 90)
     result = ask.reports.run(ReportSpec(Measure.PLACES, GroupBy.PROGRAM, start, end))
     rows = [AnswerRow(x.label, f"{x.cells[4]} places filled") for x in result.rows]
-    return result.headline, rows, Target("reports", None, "Open Reports")
+    return f"{result.headline}.", rows, Target("reports", None, "Open Reports")
 
 
 def my_hours(ask: AskContext, r: Reading, s: Session) -> Reply:
@@ -87,7 +96,11 @@ def my_hours(ask: AskContext, r: Reading, s: Session) -> Reply:
         return "Hours belong to volunteers. Sign in as a volunteer to see yours.", [], None
     record = ask.reports.service_record(s.volunteer_id)
     assert record is not None
-    goal = f" {record.goal_label.lower()}." if record.goal_label else "."
+    goal = (
+        f", and your goal is {record.goal_label.removeprefix('Goal: ')}."
+        if record.goal_label
+        else "."
+    )
     rows = [AnswerRow(f"{x.day_label}: {x.title}", x.hours_label) for x in record.rows[-5:]]
     return (
         f"You have {record.total_label}{goal}",

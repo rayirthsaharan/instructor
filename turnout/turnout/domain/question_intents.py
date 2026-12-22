@@ -243,6 +243,8 @@ INTENTS: tuple[IntentSpec, ...] = (
             ("import", 2),
             ("print", 2),
             ("report", 1),
+            ("service", 1),
+            ("record", 2),
         ),
         "How do I add a repeating shift?",
         forbids=("person",),

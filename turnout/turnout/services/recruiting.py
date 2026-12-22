@@ -213,11 +213,15 @@ class RecruitingService:
                     p.id,
                     p.name,
                     s.last_served,
-                    f"Last served {format_short_date(s.last_served)}",
+                    format_short_date(s.last_served),
                     quiet,
                     usual,
                     s.attended,
-                    f"Usually serves every {plural(usual, 'day')}. It has been {quiet}.",
+                    (
+                        f"Usually serves every {plural(usual, 'day')}. "
+                        f"Last served {format_short_date(s.last_served)}, "
+                        f"{plural(quiet, 'day')} ago."
+                    ),
                     f"Hi {p.first_name}, this is {org or 'your volunteer coordinator'}. "
                     "We have not seen you in a while and we miss you. Would you like to join "
                     "a shift soon? Reply to let us know. Thank you for everything you have done.",

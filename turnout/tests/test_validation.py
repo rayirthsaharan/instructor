@@ -55,6 +55,7 @@ def test_email_shape_then_owner() -> None:
     found = validate_volunteer(good(email="Priya@Example.org"), CTX)[1]
     assert found[0].code == "email_taken" and found[0].kind is Kind.SEMANTIC
     assert found[0].message == "Priya Raman already uses this email. Open Priya's record?"
+    assert found[0].related_id == 7  # the form opens that person without reading the message
     own = VolunteerContext(TODAY, 14, CTX.emails, self_id=7)
     assert "email_taken" not in codes(good(email="priya@example.org"), own)
 

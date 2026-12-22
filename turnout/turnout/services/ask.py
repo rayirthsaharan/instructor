@@ -113,13 +113,20 @@ class AskService:
             people = tuple((p.id, p.name) for p in self.env.people.all())
         skills, certs, _ = self.env.people.vocabulary()
         programs = tuple((p.id, p.name) for p in self.env.programs.all())
-        titles: dict[str, int] = {}
+        titles: dict[str, tuple[tuple[int, float], int]] = {}
         now = self.env.clock.now()
         for s in self.env.shifts.between(now - timedelta(days=60), now + timedelta(days=60)):
-            if s.title not in titles or s.starts_at >= now:
-                titles.setdefault(s.title, s.id)
+            # A title means its next coming shift, or the most recent one if none is coming.
+            gap = abs((s.starts_at - now).total_seconds())
+            rank = (0 if s.starts_at >= now else 1, gap)
+            if s.title not in titles or rank < titles[s.title][0]:
+                titles[s.title] = (rank, s.id)
         return Vocabulary(
-            people, tuple(skills), tuple(certs), programs, tuple((i, t) for t, i in titles.items())
+            people,
+            tuple(skills),
+            tuple(certs),
+            programs,
+            tuple((i, t) for t, (_, i) in titles.items()),
         )
 
     @staticmethod

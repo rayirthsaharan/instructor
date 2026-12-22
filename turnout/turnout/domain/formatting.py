@@ -74,15 +74,34 @@ def format_phone(digits: str) -> str:
     return f"({digits[:3]}) {digits[3:6]}-{digits[6:]}"
 
 
+def hours_text(minutes: float) -> str:
+    """Show minutes as hours with the right noun: 0 hours, 1 hour, 26.5 hours."""
+    text = format_hours(minutes)
+    return f"{text} {'hour' if text == '1' else 'hours'}"
+
+
 def format_time(value: time | datetime) -> str:
     """Show a time as 8:00 am."""
     hour12 = value.hour % 12 or 12
     return f"{hour12}:{value.minute:02d} {'am' if value.hour < 12 else 'pm'}"
 
 
+def format_clock_range(start: time | datetime, end: time | datetime) -> str:
+    """Show hours as 8:00 to 11:00 am, or 11:00 am to 1:00 pm when am and pm differ.
+
+    The first am or pm is dropped when both halves share it, so it is said once.
+    """
+    first, last = format_time(start), format_time(end)
+    if first[-2:] == last[-2:]:
+        first = first[:-3]
+    return f"{first} to {last}"
+
+
 def format_time_range(start: datetime, end: datetime) -> str:
-    """Show a shift's hours as 8:00 am to 11:00 am."""
-    return f"{format_time(start)} to {format_time(end)}"
+    """Show a shift's hours. A shift that ends on a later day keeps both am or pm labels."""
+    if start.date() != end.date():
+        return f"{format_time(start)} to {format_time(end)}"
+    return format_clock_range(start, end)
 
 
 def format_date(day: date | datetime) -> str:
@@ -103,6 +122,11 @@ def format_short_date(day: date | datetime) -> str:
 def format_month_year(day: date | datetime) -> str:
     """Show a date as April 2027."""
     return f"{MONTHS[day.month - 1]} {day.year}"
+
+
+def format_short_month_year(day: date | datetime) -> str:
+    """Show a date as Apr 2027."""
+    return f"{MONTHS[day.month - 1][:3]} {day.year}"
 
 
 def format_hours(minutes: float) -> str:

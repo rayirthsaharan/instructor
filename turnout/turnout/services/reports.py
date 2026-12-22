@@ -10,6 +10,7 @@ from turnout.domain.formatting import (
     format_date_long,
     format_hours,
     format_time,
+    hours_text,
     money,
     percent,
 )
@@ -23,11 +24,11 @@ from turnout.domain.report_math import (
     GroupFigures,
     Measure,
     figures_for,
-    group_rows,
 )
 from turnout.domain.validation import check_name, clean_text
 from turnout.services.env import Env
 from turnout.services.recruiting import RecruitingService
+from turnout.services.report_compare import pair_rows, rows_for
 from turnout.services.report_export import spec_from_json, spec_to_json, to_csv
 from turnout.services.report_text import change_text, date_label, headline
 from turnout.services.report_views import (
@@ -143,11 +144,11 @@ class ReportService:
             if spec.volunteer_id is None
             else []
         )
-        rows = group_rows(facts, places, spec.group_by, value)
+        rows = rows_for(facts, places, spec.group_by, value, spec.start, spec.end)
         if spec.group_by is not GroupBy.MONTH:
             rows.sort(key=lambda r: (-r.figures.pick(spec.measure), r.label))
         total = figures_for(facts, places if spec.volunteer_id is None else None, value)
-        before_rows: dict[str, GroupFigures] = {}
+        paired: dict[str, tuple[GroupFigures, str]] = {}
         before_total: Figures | None = None
         compare_label = ""
         if spec.compare is not CompareWith.NOTHING:
@@ -158,12 +159,13 @@ class ReportService:
                 if spec.volunteer_id is None
                 else []
             )
-            before_rows = {r.key: r for r in group_rows(b_facts, b_places, spec.group_by, value)}
+            earlier = rows_for(b_facts, b_places, spec.group_by, value, b_start, b_end)
+            paired = pair_rows(spec.compare, spec.group_by, rows, earlier)
             before_total = figures_for(
                 b_facts, b_places if spec.volunteer_id is None else None, value
             )
         report_rows = tuple(
-            self._row(r, spec, before_rows.get(r.key), before_total is not None) for r in rows
+            self._row(r, spec, paired.get(r.key), before_total is not None) for r in rows
         )
         label = date_label(spec.start, spec.end)
         title = (
@@ -218,7 +220,10 @@ class ReportService:
 
     @staticmethod
     def _row(
-        row: GroupFigures, spec: ReportSpec, earlier: GroupFigures | None, comparing: bool
+        row: GroupFigures,
+        spec: ReportSpec,
+        match: tuple[GroupFigures, str] | None,
+        comparing: bool,
     ) -> ReportRow:
         """One display row: strings for the table, a number for the chart."""
         f = row.figures
@@ -227,6 +232,7 @@ class ReportService:
             f"{f.places_filled} of {f.places_needed}" if f.places_needed else str(f.places_filled)
         )
         now = f.pick(spec.measure)
+        earlier = match[0] if match else None
         then = earlier.figures.pick(spec.measure) if earlier else (0.0 if comparing else None)
         return ReportRow(
             row.key,
@@ -242,6 +248,7 @@ class ReportService:
             round(now, 2),
             round(then, 2) if then is not None else None,
             change_text(now, then),
+            match[1] if match else "",
         )
 
     @staticmethod
@@ -375,7 +382,7 @@ class ReportService:
                     row.shift.title,
                     row.shift.place,
                     row.role_name,
-                    f"{format_hours(minutes)} hours",
+                    hours_text(minutes),
                     minutes,
                 )
             )
@@ -389,7 +396,7 @@ class ReportService:
             period,
             tuple(rows),
             total,
-            f"{format_hours(total)} hours",
+            hours_text(total),
             goal,
             f"Made on {format_date_long(self.env.clock.today())} at "
             f"{format_time(self.env.clock.now())}",

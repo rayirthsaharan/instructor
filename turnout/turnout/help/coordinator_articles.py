@@ -5,6 +5,7 @@ from __future__ import annotations
 from turnout.help.model import Article, Step
 
 COORDINATOR = "coordinator"
+EVERYONE = "everyone"
 
 COORDINATOR_ARTICLES: tuple[Article, ...] = (
     Article(
@@ -29,6 +30,20 @@ COORDINATOR_ARTICLES: tuple[Article, ...] = (
         "Each phrase of the FBLA topic, one sentence on how Turnout answers it, and a button "
         "that opens the screen.",
         keywords="prompt fbla topic phrases requirements judges rating sheet",
+    ),
+    Article(
+        "signing_in",
+        "Sign in and out",
+        EVERYONE,
+        "Coordinators sign in with a password. Volunteers sign in with their name and a "
+        "4-digit PIN.",
+        (
+            Step("Choose Coordinator sign-in or type your name on the sign-in screen."),
+            Step("Type your password or PIN. Five wrong tries pause sign-in for 30 seconds."),
+            Step("To leave, choose your name at the bottom of the menu, then Sign out."),
+        ),
+        ("In the sample data the coordinator is Rosa Delgado and a volunteer is Maya Chen.",),
+        "sign in out login log password pin name",
     ),
     Article(
         "coverage",
@@ -73,7 +88,7 @@ COORDINATOR_ARTICLES: tuple[Article, ...] = (
             Step("Choose a shift on Coverage.", "coverage"),
             Step("Choose Fill this shift."),
             Step("Read the draft. It says when someone was moved to make room for another."),
-            Step("Choose Approve to book everyone, or close the draft to book no one."),
+            Step("Choose the Book button to book everyone in the draft, or Back to book no one."),
         ),
         ("Approving is one step and has one Undo.",),
         "fill this shift all places automatically draft approve kuhn",
@@ -148,7 +163,7 @@ COORDINATOR_ARTICLES: tuple[Article, ...] = (
         (
             Step("Open People and choose Add person.", "people"),
             Step("Fill in the profile. Skills, certificates and free times help matching."),
-            Step("Or choose Import and pick a CSV file saved from a spreadsheet."),
+            Step("Or choose Import people and pick a CSV file saved from a spreadsheet."),
             Step("Read the preview. Rows that need fixing are listed with the reason."),
             Step("Choose the import button. Only the ready rows are added. Undo is offered."),
         ),

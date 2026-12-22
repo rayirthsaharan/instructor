@@ -22,6 +22,7 @@ class ProgramService:
         """Programs with their upcoming shifts and how often past shifts were short."""
         now = self.env.clock.now()
         filled = self.env.shifts.filled()
+        planned = self.env.shifts.planned()
         roles = self.env.shifts.roles()
         rows = []
         for program in self.env.programs.all(include_archived):
@@ -33,8 +34,10 @@ class ProgramService:
                 places = roles.get(shift.id, [])
                 open_places = sum(max(0, r.needed - filled.get(r.id, 0)) for r in places)
                 if shift.status is ShiftStatus.CLOSED or shift.ends_at <= now:
+                    # A past shift was short if places went unbooked; a no-show was still booked.
+                    unbooked = sum(max(0, r.needed - planned.get(r.id, 0)) for r in places)
                     past += 1
-                    short += 1 if open_places else 0
+                    short += 1 if unbooked else 0
                 else:
                     upcoming += 1
                     if len(nxt) < 3:

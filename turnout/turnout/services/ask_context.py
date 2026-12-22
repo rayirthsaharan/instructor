@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from turnout.domain.formatting import format_date, format_short_date
+from turnout.domain.formatting import MONTHS, WEEKDAYS, format_date, format_short_date
 from turnout.domain.questions import Entity, Reading, TimeSpec
 from turnout.domain.report_math import GroupBy, Measure
 from turnout.services.ask_views import AnswerRow, Target
@@ -37,15 +37,8 @@ class AskContext:
     ) -> tuple[date, date, str]:
         """The days the question is about, with a label."""
         today = self.env.clock.today()
-        if (
-            reading.when is not None
-            and reading.when.label != ""
-            or (reading.when and reading.when.start != reading.when.end)
-        ):
-            w = reading.when
-            return w.start, w.end, when_label(w)
         if reading.when is not None:
-            return reading.when.start, reading.when.end, format_date(reading.when.start)
+            return reading.when.start, reading.when.end, when_words(reading.when)
         if forward:
             return (
                 today,
@@ -78,9 +71,20 @@ def when_label(when: TimeSpec) -> str:
     return f"{base}, {when.part}" if when.part else base
 
 
-def part_note(when: TimeSpec | None) -> str:
-    """'on Sat, April 17 in the morning' for a headline."""
-    if when is None:
-        return ""
-    base = when.label or (format_date(when.start) if when.start == when.end else "then")
-    return f"{base} in the {when.part}" if when.part else base
+def when_words(when: TimeSpec) -> str:
+    """The time as words that read well after a verb: "on Saturday morning, April 17".
+
+    Named spans keep their name ("tomorrow morning", "next week"); a single day gets its
+    weekday and date; a whole month is "in March"; any other span is "from Mar 1 to Mar 9".
+    """
+    if when.label:
+        return f"{when.label} {when.part}" if when.part else when.label
+    if when.start == when.end:
+        day = when.start
+        weekday = f"{WEEKDAYS[day.weekday()]} {when.part}".strip()
+        return f"on {weekday}, {MONTHS[day.month - 1]} {day.day}"
+    last = when.start.replace(day=28) + timedelta(days=4)
+    month_end = last - timedelta(days=last.day)
+    if when.start.day == 1 and when.end == month_end:
+        return f"in {MONTHS[when.start.month - 1]} {when.start.year}"
+    return f"from {format_short_date(when.start)} to {format_short_date(when.end)}"

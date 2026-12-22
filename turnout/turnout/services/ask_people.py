@@ -6,14 +6,14 @@ from datetime import datetime, time, timedelta
 
 from turnout.domain.formatting import (
     format_date,
-    format_hours,
     format_time,
     format_time_range,
+    hours_text,
     plural,
 )
 from turnout.domain.models import BookingStatus, Volunteer, VolunteerStatus
 from turnout.domain.questions import PART_HOURS, Entity, Reading, TimeSpec
-from turnout.services.ask_context import AskContext, Reply, part_note
+from turnout.services.ask_context import AskContext, Reply, when_words
 from turnout.services.ask_views import AnswerRow, Target
 from turnout.services.volunteer_views import Session
 
@@ -36,17 +36,8 @@ def _people_with(ask: AskContext, reading: Reading, kind: str) -> Reply:
                 )
                 for m in listing.matches
             ]
-            note = f" and free {part_note(when)}" if when else ""
-            what = (
-                f"a {wanted.value}"
-                if kind == "certificate" and wanted
-                else f"the skill {wanted.value}"
-                if wanted
-                else ""
-            )
             return (
-                f"{plural(len(rows), 'person', 'people')} "
-                f"{'has' if len(rows) == 1 else 'have'} {what}{note}.",
+                _headline(len(rows), kind, wanted, when),
                 rows,
                 Target("coverage", snapped[0], "Open this shift in Coverage"),
             )
@@ -69,15 +60,28 @@ def _people_with(ask: AskContext, reading: Reading, kind: str) -> Reply:
         s = stats.get(p.id)
         history = f"attended {s.attended} of {s.attended + s.no_shows}" if s else "new"
         rows.append(AnswerRow(p.name, history.capitalize(), Target("person", p.id)))
-    label = wanted.value if wanted else "volunteers"
-    tail = f" and {'are' if len(rows) != 1 else 'is'} free {part_note(when)}" if when else ""
-    have = "a " + label if kind == "certificate" else "the skill " + label
     return (
-        f"{plural(len(rows), 'person', 'people')} {'has' if len(rows) == 1 else 'have'} "
-        f"{have}{tail}.",
+        _headline(len(rows), kind, wanted, when),
         rows,
         Target("people", None, "Open People"),
     )
+
+
+def _headline(count: int, kind: str, wanted: Entity | None, when: TimeSpec | None) -> str:
+    """The headline for who has a certificate or skill, and is free at the asked time.
+
+    Says "No one" for none and "1 person ... is" for one, so it reads well for any count.
+    Example: 3 people with a Driver certificate are free on Saturday morning, April 17.
+    """
+    what = "volunteers"
+    if wanted is not None:
+        what = f"a {wanted.value}" if kind == "certificate" else f"the skill {wanted.value}"
+    if when is None:
+        if count == 0:
+            return f"No one has {what}."
+        return f"{plural(count, 'person', 'people')} {'has' if count == 1 else 'have'} {what}."
+    who = "No one" if count == 0 else plural(count, "person", "people")
+    return f"{who} with {what} {'is' if count < 2 else 'are'} free {when_words(when)}."
 
 
 def _snap(ask: AskContext, wanted: Entity, when: TimeSpec | None) -> tuple[int, int] | None:
@@ -133,9 +137,10 @@ def people_free(ask: AskContext, r: Reading, s: Session) -> Reply:
         if p.status is VolunteerStatus.ACTIVE and _free_for(p, r.when)
     ]
     rows = [AnswerRow(p.name, "", Target("person", p.id)) for p in people]
-    when = f" {part_note(r.when)}" if r.when else ""
+    when = f" {when_words(r.when)}" if r.when else ""
+    who = "No one" if not rows else plural(len(rows), "person", "people")
     return (
-        f"{plural(len(rows), 'person', 'people')} {'is' if len(rows) == 1 else 'are'} free{when}.",
+        f"{who} {'is' if len(rows) < 2 else 'are'} free{when}.",
         rows,
         Target("people", None, "Open People"),
     )
@@ -158,9 +163,10 @@ def who_on_shift(ask: AskContext, r: Reading, s: Session) -> Reply:
         AnswerRow(b.volunteer_name, b.role_name, Target("person", b.booking.volunteer_id))
         for b in ask.env.bookings.for_shift(shift.id)
     ]
+    who = "No one" if not rows else plural(len(rows), "person", "people")
     return (
-        f"{plural(len(rows), 'person', 'people')} {'is' if len(rows) == 1 else 'are'} booked "
-        f"on {shift.title}, {format_date(shift.starts_at)}.",
+        f"{who} {'is' if len(rows) < 2 else 'are'} booked for {shift.title} "
+        f"on {format_date(shift.starts_at)}.",
         rows,
         Target("coverage", shift.id, "Open this shift in Coverage"),
     )
@@ -236,7 +242,7 @@ def top_volunteers(ask: AskContext, r: Reading, s: Session) -> Reply:
         if f.status is BookingStatus.ATTENDED:
             totals[f.volunteer_name] = totals.get(f.volunteer_name, 0) + f.minutes
     ordered = sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))[:5]
-    rows = [AnswerRow(n, f"{format_hours(m)} hours") for n, m in ordered]
+    rows = [AnswerRow(n, hours_text(m)) for n, m in ordered]
     head = (
         f"Top volunteers {label}: {rows[0].title} with {rows[0].detail}."
         if rows
@@ -251,7 +257,8 @@ def volunteer_count(ask: AskContext, r: Reading, s: Session) -> Reply:
     active = sum(1 for p in people if p.status is VolunteerStatus.ACTIVE)
     applicants = sum(1 for p in people if p.status is VolunteerStatus.APPLICANT)
     return (
-        f"{plural(active, 'active volunteer')} and {plural(applicants, 'applicant')} waiting.",
+        f"{plural(active, 'active volunteer') if active else 'No active volunteers'} and "
+        f"{plural(applicants, 'applicant') if applicants else 'no applicants'} waiting.",
         [],
         Target("people", None, "Open People"),
     )
