@@ -87,7 +87,25 @@ ctx.backups.daily_backup()  # real mode only; keeps 7
 
 ## Ask (`ctx.ask`)
 
-`ask(text, session, removed=frozenset()) -> Answer(question, understood, intent, headline, rows: tuple[AnswerRow(title, detail, target)], tags: tuple[ReadingTag(tag_id, label, removable)], target: Target(screen, item_id, label), suggestions)`. To remove a tag, call `ask` again with the same text and `removed={tag.tag_id}`. Unknown questions return `understood=False` and the three closest questions in `suggestions`. `examples(session)` gives hint text. Target screens: coverage, people, person, programs, reports, help, settings, find_a_shift, my_schedule, my_hours. Volunteers get answers only about themselves, open shifts and help. Headlines are complete sentences that read well for none, one or many results ("No one with a Driver certificate is free on Monday morning, April 12.", "1 person is booked for ...", "3 people with a Driver certificate are free on Saturday morning, April 17."); `tests/test_ask_headlines.py` holds the table. A word that is also a name guess ("when" and Wen, "March" and Marsh) is never taken as a person.
+`ask(text, session, removed=frozenset()) -> Answer(question, understood, intent, headline, rows: tuple[AnswerRow(title, detail, target)], tags: tuple[ReadingTag(tag_id, label, removable)], target: Target(screen, item_id, label, report), suggestions, notes)`. To remove a tag, call `ask` again with the same text and `removed={tag.tag_id}`. `examples(session)` gives hint text. Target screens: coverage, people, person, programs, reports, help, settings, find_a_shift, my_schedule, my_hours. For `reports`, `target.report` is a `ReportSpec` (dates, grouping, program) to open Reports with: pass it as `spec=`.
+
+**Ask answers only what it fully read.** Every meaningful word must be used (by the intent, a name, a time, a number, or as a filler word such as "please", "anything", "someone", "all"). When it is not, `understood=False`, no rows are given, and:
+* `headline` is always "I can't answer that one yet." (or, for a name two people share, "That name could be A or B. Which one do you mean?" with both as rows);
+* `notes` says what was read ("I read: a question like 'Who can drive on Saturday morning?', Driver certificate and Sat, April 17."), the words Ask does not know at all ("I didn't recognize 'quit'."; never filler words or words Ask knows), and any problem ("February 30 is not a real date in 2027.", "The question names more than one time: 'March' and 'April'.", "I cannot answer this kind of question with 'not' in it yet.");
+* `suggestions` has up to three questions built from what was recognized (the person, certificate, program, time ...), filtered by role, and each one checked to be fully answered for this person before it is offered.
+
+What Ask understands (each is one `Intent` in `domain/question_intents.py`; `tests/test_ask_reading_table.py` lists the exact readings):
+* **People who fit conditions**: certificates, skills, areas ("volunteers in Riverbend"), ages ("who is under 18", "how many are 16", coordinators only), roles ("which drivers live in Riverbend"), and being free at a time. Each "not" turns around the next condition only: "who can drive but doesn't speak Spanish" gives people with a Driver certificate and without Spanish; "who isn't free on Saturday" turns around the time.
+* **One person**: hours, next shift, free or not ("Is Daniel free on Saturday?": yes or no, the free time on record that day, and any booking), booked or not ("Is Maya working on Saturday?"), or a name alone (hours and next shift). When a name fits two people, both are listed; Ask never chooses. A spelling guess is made only for an unknown word where a name fits ("hours for Danl"), and is said in `notes` ("I read 'Danl' as Daniel Okafor.").
+* **Roles**: "list all tutors", "who are the drivers": who is booked in that role in the next 30 days, then who else qualifies, and what the role needs.
+* **Shifts**: short ("are we short on anything this week"), who to ask (short places and the best match for each), who is working (bookings), the shifts in a time ("shifts next month", or "Saturday" alone), a shift title alone (who is booked), a program alone (hours and coming shifts). "Saturday or Sunday" means both days.
+* **What happened**: who came ("who showed up last week", "who worked last Saturday"), who missed (marked no-show), top volunteers, total hours, value of hours, hours by program/month/volunteer/skill/age ("hours by program last quarter", opens the matching report), and "compare March with February" (hours in each, with a link to Reports). "Showed up" and "didn't show up" are different questions.
+* **Lists**: applicants, certificates ending soon ("who needs to renew"), expired certificates, at-risk regulars ("who hasn't come in a while", "who is about to quit").
+* **Orders** ("book Daniel for Saturday", "delete Daniel", "undo") are never carried out. Ask says it only looks things up and links to the screen where that is done (`ask_lists.ACTION_SCREENS`). Text that looks like code ("'; DELETE FROM ...") is not an order.
+* **How-to** questions pick a help topic the asker may see (19 + "Undo a change").
+* **Volunteers** get answers only about themselves (hours, "how many hours until 40", "how many hours did I do last month", next shift), open shifts and help topics for volunteers. "What can I sign up for on Saturday" lists only what their Find a shift would offer, plus why others are hidden. A question naming anyone else gets one sentence (`ask.NOT_ALLOWED`) and nothing else. Every link in a volunteer's answer, including row links, is limited to `ask.VOLUNTEER_SCREENS`.
+
+Headlines are complete sentences that read well for none, one or many results. Tests: `tests/test_ask_headlines.py` (headline table), `tests/test_ask_reading_table.py` (accepted and declined readings), `tests/test_ask_help_and_roles.py` (how-to topics and role rules), `tests/test_ask_everyday.py` (everyday phrasings checked against the raw sample data, declined wording, and every suggestion answered when clicked, for both roles).
 
 ## Volunteer self-service (`ctx.volunteer`, every method takes the `Session`)
 
@@ -122,9 +140,48 @@ else:
 * The sample has no one in the "booked elsewhere" state (a booking nobody can see on Coverage would be wrong), so the Saturday Driver list says "38 have no driver certificate, 12 aren't free." "Booked elsewhere" is still a reason in the code and has its own unit test. Coverage shows every non-cancelled shift in the week whatever state its program is in.
 * "Last served N days ago" counts from today, not from the shift date.
 * The volunteer Find a shift list covers the current week only (`week_start` moves it).
-* Ask is split by topic: `ask.py` reads the question and looks up a small answer function in the `HANDLERS` dict (intent to function); `ask_people.py` and `ask_shifts.py` hold those functions and `ask_context.py` the services and helpers they share. Help topics live in `turnout/services/help_topics.py`; the UI shows them on the Help screen and Ask uses them for how-to questions.
+* Ask is split by topic: `ask.py` reads the question, checks the role and looks up a small answer function in the `HANDLERS` dict (intent to function). The functions are in `ask_people.py` (people who fit conditions, roles), `ask_person.py` (one person, one shift), `ask_shifts.py` (shifts to come, a program, the volunteer's own data, how-to), `ask_history.py` (hours, who came or missed, value, comparisons) and `ask_lists.py` (counts, applicants, certificates, at-risk, orders); `ask_context.py` holds the services and helpers they share and `ask_replies.py` what Ask says when it does not answer. The reading step is in `domain/questions.py` (choosing the intent, accounting for every word) and `domain/question_names.py` (finding names, roles, areas and ages), with word lists (`question_words.py`), times (`question_time.py`), intents (`question_intents.py`, one table row each) and how-to topics (`question_help.py`, each with an audience). `services/help_topics.py` gives the topics to services by role (`visible_topics`, `best_topics`).
 * A person moved by Fill this shift is explained in `FillDraft.moves`.
 
 ## Layers
 
 `domain` imports only the standard library and itself. `storage` imports domain and itself, and is the only place with SQL. `services` imports domain, storage and itself (and lazily `turnout.demo` to build the sample). `demo` builds sample data through repositories, with no SQL. `ui` imports services (and domain constants/enums). `tests/test_layers.py` enforces this by reading imports.
+
+
+## Review hardening: new and changed calls (posted for the screens)
+
+**Who to ask and unknown free times (rule 6).** A person with no free times recorded is *unknown*, never "not free".
+* `MatchView.times_known: bool` (False: `summary` ends "Free times not recorded."). `MatchList.matches` lists known-free people first, then unknown ones. Fill this shift uses unknown people last.
+* `MatchList.not_free: tuple[NotFreeView(volunteer_id, name, reason)]`: qualified people whose recorded times do not fit ("Free Saturday 1:00 to 5:00 pm, not 8:00 to 11:00 am."). They are also counted in `excluded` ("12 aren't free"), as before. Offer "Book anyway" with `booking.book(volunteer_id, role_id, confirm_warnings=True)`.
+* Booking someone with no recorded times asks first with warning code `times_unknown` ("Daniel's free times are not recorded. Book anyway?"); someone whose times do not fit gets `not_free`.
+
+**Correct a closed shift (rule 7), coordinators only (the screen checks the session).**
+* `ctx.attendance.correct_form(shift_id) -> CloseForm | None`: the close form filled with what was recorded (status and hours per person); None unless the shift is closed.
+* `ctx.attendance.correct(shift_id, changes: Sequence[CloseInput], reason: str, confirm_warnings=False) -> Result[int]`: same checks as `close`; `reason` is required (code `reason_needed`); people you leave out keep their record; one transaction, written to the change log with the reason; value is the number of people changed; `Undo("Undo correction")` restores them. A shift that is not closed gives `not_closed`.
+
+**A second running copy and an unwritable folder (rule 12).**
+* `AppContext.open_real(paths)` and `open_sample(paths)` take an operating-system lock on `turnout.db.lock` or `sample.db.lock` (released by `ctx.close()` or when the program ends, so a leftover file never blocks).
+* They raise `AlreadyOpenError` ("Turnout is already open. Close the other window first, then start it again.") or `FolderNotWritableError` ("Turnout cannot save its files in ..."), both subclasses of `DataFolderError`, all importable from `turnout.services.app`. Show `error.message` as it is. `AppContext.first_run()` can raise them too.
+* The data folder is created `0700` and the database, backups, lock and CSV files `0600` where the system supports it. `ui/app.py` should not create the folder itself; opening a context does it (it currently calls `paths.home.mkdir`).
+
+**Backups (security 1).** `DataPaths.sample_backups` is separate from `DataPaths.backups`. In sample mode `ctx.backups.unavailable_reason` is a sentence (else ""), `list()` is empty, `daily_backup()` returns None, and `restore()` and the new `make_backup() -> Result[Path]` return an error with code `sample_no_backups`. The Backups panel should hide its buttons and show `unavailable_reason`. `ctx.is_sample` exists.
+
+**Sign-in (security 2, rule 8).**
+* `AccountService(env, timer=time.monotonic)`: the 30-second pause runs on the injected monotonic timer, never the pinned clock. The pause key ignores case and extra spaces and also counts against every account a name could mean; an unknown name takes as long to refuse as a known one.
+* Two volunteers with one name: `sign_in_volunteer` tries each one's PIN. `set_pin` refuses a PIN another same-named person uses (code `pin_taken`, "Another volunteer named Sam Twin already uses this PIN. Choose a different one ...").
+* `AccountService.check_password(password) -> list[Issue]` (6 or more characters that are not spaces, up to 256). `create_organization(org_name, coordinator, password)` returns **every** problem at once (`org_name`, `name`, `password`).
+
+**Restore (security 4).** `ctx.backups.restore(path)` compares every table, index, trigger and view in the file (`sqlite_master`) with the real schema and refuses any difference (code `bad_backup`, "That file is not a Turnout database, or its structure has been changed.").
+
+**Limits (security 5).** Shift dates must be from January 1, 2000 to two years ahead (code `date_range`, "Choose a date from January 1, 2000 to Tue, April 12, 2029."); `shifts.create/check_draft/preview_series` never raise for any date. Text limits, checked before any pattern runs (code `text_long` or `list_long`): names 80, email 254, phone 40, area/skill/interest/certificate type/place 120, notes and reasons 2000, dates and times 40, password 256, 60 entries in any list. The same rules apply to CSV rows.
+
+**Messages.** "Enter an emergency contact name." (a/an); "This birth date is 2025 years ago. Check the year." (`date_old`); "Shifts can last up to 12 hours. This one lasts 13.02 hours."; an invalid phone no longer also blames a blank emergency phone.
+
+**CSV.** `ImportPreview.left_out: int` counts rows past 5,000; `summary` says "3 rows past the first 5,000 were left out. Split the file and import the rest."
+
+**Acting on yourself.** `booking.book(..., for_self=True)` and `booking.remove(id, for_self=True)` (used by `volunteer.sign_up` and `volunteer.cancel`) say "You're booked for Homework help on Wed, April 14." and "You're no longer booked for Homework help." (undo labels "Undo sign-up", "Undo cancelling").
+
+**Coverage and forms.**
+* `week.urgent_shift_id`: the open shift that has an open place needing a certificate comes first, then the soonest start, then the most open places (the sample gives Saturday distribution).
+* `ctx.shifts.role_names() -> tuple[str, ...]`: role names already used, most used first, for the shift form to offer.
+* `PeopleFilter(needs_check=True)`: only people with a certificate ending soon or who went quiet ("See who needs a check"); `ctx.recruiting.needs_check_ids()` gives the ids.

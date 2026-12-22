@@ -176,6 +176,7 @@ class CheckInScreen(Screen):
     def _leave(self) -> None:
         if self.ctx.accounts.verify_coordinator_password(self.password_input.text()):
             shift_id = self._shift_id
+            self.app.leave_kiosk()
             self.go("coverage", shift_id=shift_id)
             self.app.shell.clear_history()
         else:

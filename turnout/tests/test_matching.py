@@ -120,8 +120,14 @@ def test_exclusion_order_counts_each_person_once() -> None:
     assert first_exclusion(nobody, DRIVER, SAT, True) is Exclusion.MISSING_CERTIFICATE
     young = person(3, birth_date=date(2010, 1, 1), availability=())
     assert first_exclusion(young, DRIVER, SAT, True) is Exclusion.TOO_YOUNG
-    busy = person(4, availability=())
+    away = (Availability(1, time(13), time(17)),)  # free Tuesday afternoons, not Saturday
+    busy = person(4, availability=away)
     assert first_exclusion(busy, DRIVER, SAT, True) is Exclusion.NOT_FREE
+    # No recorded times means unknown, never "not free".
+    assert first_exclusion(person(7, availability=()), DRIVER, SAT, False) is None
+    assert first_exclusion(person(7, availability=()), DRIVER, SAT, True) is (
+        Exclusion.BOOKED_ELSEWHERE
+    )
     assert first_exclusion(person(5), DRIVER, SAT, True) is Exclusion.BOOKED_ELSEWHERE
     assert first_exclusion(person(6), DRIVER, SAT, False) is None
     assert COORDINATOR_ORDER[0] is Exclusion.MISSING_CERTIFICATE
@@ -149,12 +155,15 @@ def test_missing_required_skill_excludes_but_missing_preferred_only_lowers() -> 
 def test_ranking_counts_and_orders() -> None:
     people = [
         person(1, name="Zed"), person(2, name="Amy"), person(3, certificates=()),
-        person(4, availability=()), person(5), person(6, status=VolunteerStatus.INACTIVE),
+        person(4, availability=(Availability(1, time(13), time(17)),)), person(5),
+        person(6, status=VolunteerStatus.INACTIVE), person(7, name="Ben", availability=()),
     ]  # fmt: skip
     result = rank_people(
         people, {}, busy_ids={5}, skip_ids={6}, ctx=CTX, weights=Weights(), neighbors=NEIGHBORS
     )
-    assert [m.name for m in result.matches] == ["Amy", "Zed"]  # equal scores: by name
+    # Equal scores go by name; Ben has no free times recorded (unknown), so he comes last.
+    assert [m.name for m in result.matches] == ["Amy", "Zed", "Ben"]
+    assert [n.volunteer_id for n in result.not_free] == [4]
     assert dict(result.excluded) == {
         Exclusion.MISSING_CERTIFICATE: 1,
         Exclusion.NOT_FREE: 1,
@@ -215,5 +224,8 @@ def test_expired_certificate_message_names_the_date() -> None:
 
 
 def test_not_free_is_a_warning_not_an_error() -> None:
-    issues = check_booking(person(availability=()), booking_ctx())
+    away = (Availability(1, time(13), time(17)),)
+    issues = check_booking(person(availability=away), booking_ctx())
     assert [(i.code, i.level.value) for i in issues] == [("not_free", "warning")]
+    unknown = check_booking(person(availability=()), booking_ctx())
+    assert [(i.code, i.level.value) for i in unknown] == [("times_unknown", "warning")]

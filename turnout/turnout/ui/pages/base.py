@@ -5,14 +5,21 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtWidgets import QVBoxLayout
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDateTimeEdit,
+    QLineEdit,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
 
 from turnout.domain.issues import Issue
 from turnout.services.app import AppContext
 from turnout.services.results import Result
 from turnout.services.volunteer_views import Session
 from turnout.ui.shell import Page
-from turnout.ui.widgets import Button, Field, Notice, focus_first_error
+from turnout.ui.widgets import Button, Checkbox, ChipSelect, Field, Notice, focus_first_error
 
 if TYPE_CHECKING:
     from turnout.ui.app import TurnoutApp
@@ -45,6 +52,65 @@ class Screen(Page):
     def session(self) -> Session | None:
         """Who is signed in, or None."""
         return self.app.session
+
+    def mark_dirty(self) -> None:
+        """Record that the form holds changes that are not saved yet."""
+        self.dirty = True
+
+    def watch_edits(self) -> None:
+        """Mark the screen dirty when any input in it changes (call after building the form).
+
+        Safe to call again after adding inputs. Loading values in ``on_show`` does not count:
+        the shell clears the flag after ``on_show``.
+        """
+        for edit in self.findChildren(QLineEdit):
+            if self._watched(edit):
+                edit.textEdited.connect(lambda _t="": self.mark_dirty())
+        for combo in self.findChildren(QComboBox):
+            if self._watched(combo):
+                combo.activated.connect(lambda _i=0: self.mark_dirty())
+        for spin in self.findChildren(QSpinBox):
+            if self._watched(spin):
+                spin.valueChanged.connect(lambda _v=0: self.mark_dirty())
+        for stamp in self.findChildren(QDateTimeEdit):
+            if self._watched(stamp):
+                stamp.dateTimeChanged.connect(lambda _v=None: self.mark_dirty())
+        for chips in self.findChildren(ChipSelect):
+            if self._watched(chips):
+                chips.changed.connect(self.mark_dirty)
+        for box in self.findChildren(Checkbox):
+            if self._watched(box):
+                box.toggled.connect(lambda _c=False: self.mark_dirty())
+
+    def _watched(self, widget: QWidget) -> bool:
+        """True the first time a widget is seen (so signals are connected once)."""
+        if widget.property("edits_watched"):
+            return False
+        widget.setProperty("edits_watched", True)
+        return True
+
+    def ask_leave(self, leave: Callable[[], None]) -> None:
+        """Offer "Leave without saving?" in the notice box instead of leaving at once."""
+        self.offer(
+            "warning",
+            "Leave without saving? What you typed here will be lost.",
+            "Leave without saving",
+            leave,
+        )
+
+    def bind_enter(self, button: Button) -> None:
+        """Pressing Enter in a single-line field presses ``button`` (when it is enabled)."""
+        self._enter_button = button
+        for edit in self.findChildren(QLineEdit):
+            if edit.property("enter_bound") or edit.objectName().startswith("qt_"):
+                continue
+            edit.setProperty("enter_bound", True)
+            edit.returnPressed.connect(self._press_enter_button)
+
+    def _press_enter_button(self) -> None:
+        button = getattr(self, "_enter_button", None)
+        if button is not None and button.isEnabled() and button.isVisible():
+            button.click()
 
     def inline_help_button(self, text: str) -> Button:
         """A "How this works" link that shows or hides a short explanation in the notice box.
@@ -112,6 +178,7 @@ class Screen(Page):
         for field in fields.values():
             field.clear_messages()
         if result.ok:
+            self.dirty = False
             if result.undo is not None:
                 undo = result.undo
                 self.app.shell.offer_undo(result.message or undo.label, lambda: self._undone(undo))

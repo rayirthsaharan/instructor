@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import contextlib
 import importlib
+import logging
 import sys
+import tempfile
 from datetime import date
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QTimer
-from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtWidgets import QApplication, QMessageBox
 from shiboken6 import isValid
 
-from turnout.services.app import AppContext, DataPaths
+from turnout.services.app import AppContext, DataFolderError, DataPaths
 from turnout.services.volunteer_views import Session
 from turnout.ui import theme
 from turnout.ui.errors import install_excepthook
@@ -37,6 +39,29 @@ VOLUNTEER_MENU = (
     MenuItem("my_hours", "My hours"),
     MenuItem("help", "Help"),
 )
+COORDINATOR_PAGES = frozenset(
+    {
+        "coverage", "shift_form", "check_in", "close_shift", "people", "person", "person_form",
+        "applicants", "import_people", "programs", "program_form", "reports", "settings", "help",
+    }
+)  # fmt: skip
+VOLUNTEER_PAGES = frozenset({"find_a_shift", "my_schedule", "my_hours", "help"})
+SIGNED_OUT_PAGES = frozenset({"start", "sign_in"})
+KIOSK_PAGES = frozenset({"check_in"})  # while check-in is on screen nothing else opens
+REFUSED = "That screen is not available to you."
+
+
+def allowed_pages(role: str | None, kiosk: bool = False) -> frozenset[str]:
+    """Which screens a signed-out visitor, volunteer or coordinator (or a kiosk) may open."""
+    if kiosk:
+        return KIOSK_PAGES
+    if role == "coordinator":
+        return COORDINATOR_PAGES
+    if role == "volunteer":
+        return VOLUNTEER_PAGES
+    return SIGNED_OUT_PAGES
+
+
 HOME = {"coordinator": "coverage", "volunteer": "find_a_shift"}
 LOGGED_OUT_ROLE = ("", "")
 
@@ -57,9 +82,13 @@ class AppShell(Shell):
         self._app = app
 
     def go(self, key: str, **params: Any) -> None:
-        """Open a page, creating it first if needed."""
-        self._app.ensure_page(key)
+        """Open a page, creating it first if needed (after the role check)."""
+        if key in PAGES:
+            if self.refused(key):
+                return
+            self._app.ensure_page(key)
         super().go(key, **params)
+        self._app._leaving_kiosk = False  # the permission covers one move only
 
     def back(self) -> None:
         """Go back, rebuilding the earlier page first if a look change dropped it."""
@@ -89,6 +118,12 @@ class TurnoutApp:
         self.session: Session | None = None
         self.shell: Shell = AppShell(self)
         self._closed = False
+        self._copied = False
+        self._leaving_kiosk = False
+        board = QGuiApplication.clipboard()
+        if board is not None:  # anything Turnout copies is cleared at sign-out
+            board.dataChanged.connect(self._clipboard_changed)
+        self.shell.guard = self.refusal
         self._look: tuple[bool, float, bool] | None = None
         self._rebuild_timer = QTimer(self.shell)
         self._rebuild_timer.setSingleShot(True)
@@ -167,9 +202,45 @@ class TurnoutApp:
         self.refresh_sample_line()
         self.shell.go(HOME[session.role])
 
+    def refusal(self, key: str) -> str | None:
+        """None when the person may open ``key`` now, otherwise a short reason."""
+        current = self.shell.current_page()
+        kiosk = current is not None and not current.show_chrome and current.key == "check_in"
+        if kiosk and key != "check_in" and not self._leaving_kiosk:
+            return "Check-in is open. A coordinator can leave it with their password."
+        role = self.session.role if self.session else None
+        if not kiosk and key in allowed_pages(role):
+            return None
+        if kiosk and (key == "check_in" or self._leaving_kiosk):
+            return None
+        return REFUSED
+
+    def leave_kiosk(self) -> None:
+        """Let the next navigation leave check-in (after the coordinator's password)."""
+        self._leaving_kiosk = True
+
+    def _clipboard_changed(self) -> None:
+        board = QGuiApplication.clipboard()
+        if board is not None and board.ownsClipboard():
+            self._copied = True
+
+    def note_copied(self) -> None:
+        """Remember that Turnout put text on the clipboard, so sign-out can clear it."""
+        self._copied = True
+
     def sign_out(self) -> None:
-        """Forget who was signed in and show the sign-in screen."""
+        """Forget who was signed in, clear what they saw and show the sign-in screen."""
         self.session = None
+        self._leaving_kiosk = False
+        self.shell.reset_overlays()
+        if self._ask is not None:
+            self._ask.forget()  # type: ignore[attr-defined]
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is not None and (self._copied or clipboard.ownsClipboard()):
+            clipboard.clear()
+            clipboard.setText("")  # a copied message may hold a name or phone number
+        self._copied = False
+        self._drop_pages()
         self.shell.clear_history()
         self.shell.set_menu([], "", "")
         self.shell.set_sample_line(None)
@@ -253,16 +324,38 @@ class TurnoutApp:
             self.ctx.close()
 
 
+def _start_problem(text: str) -> int:
+    """Show one plain dialog (a real window, not a traceback) and give the exit code."""
+    box = QMessageBox()
+    box.setIcon(QMessageBox.Icon.Warning)
+    box.setWindowTitle("Turnout")
+    box.setText(text)
+    box.setStandardButtons(QMessageBox.StandardButton.Ok)
+    box.exec()
+    return 1
+
+
 def main(argv: list[str] | None = None) -> int:
     """Start Turnout: open the data, show the window, close the data on the way out."""
     argv = list(sys.argv if argv is None else argv)
     qt_app = QApplication(argv)
+    # The handler comes first, with a log in the temporary folder, because the data folder
+    # may be the thing that is broken.
+    install_excepthook(Path(tempfile.gettempdir()) / "turnout-startup.log")
     theme.manager().install(qt_app)
     qt_app.setWindowIcon(QIcon(str(ICON)))
-    paths = DataPaths.default()
-    paths.home.mkdir(parents=True, exist_ok=True)
-    install_excepthook(paths.logs / "turnout.log")
-    ctx = AppContext.open_real(paths)
+    try:
+        paths = DataPaths.default()
+        ctx = AppContext.open_real(paths)
+        install_excepthook(paths.logs / "turnout.log")
+    except DataFolderError as problem:  # already open, or the folder cannot be written
+        return _start_problem(problem.message)
+    except Exception:
+        logging.getLogger("turnout").exception("Could not open the data folder")
+        return _start_problem(
+            "Turnout could not open its data folder, so nothing was changed. "
+            "Check that the folder exists and that you can save files in it, then start again."
+        )
     app = TurnoutApp(ctx, paths)
     try:
         if not ctx.accounts.needs_setup():

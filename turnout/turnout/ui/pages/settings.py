@@ -87,6 +87,23 @@ class SettingsScreen(Screen):
         self.body_scroll.content.replaceWidget(old, self.holder)
         old.deleteLater()
         self.holder.show()
+        self._watch_form_edits()
+
+    def _watch_form_edits(self) -> None:
+        """Ask before leaving with unsaved organization, weight or value changes.
+
+        Accessibility, password and backup controls act at once, so they are not watched.
+        """
+        if not self._is_coordinator():
+            return
+        for name in ("access", "password_panel", "backups_panel"):
+            panel = getattr(self, name, None)
+            if panel is None:
+                continue
+            for child in [panel, *panel.findChildren(QWidget)]:
+                child.setProperty("edits_watched", True)
+        self.watch_edits()
+        self.dirty = False  # a rebuild shows the saved values again
 
     def _add(self, column: QVBoxLayout, card: QWidget) -> None:
         card.setMaximumWidth(theme.current().s(CARD_WIDTH))
@@ -123,9 +140,14 @@ class SettingsScreen(Screen):
         self._add(column, self.access)
         self.password_panel = PasswordPanel(self._change_password)
         self._add(column, self.password_panel)
-        self.backups_panel = BackupsPanel(self._back_up_now, self._ask_restore)
-        self.backups_panel.show_backups(self.ctx.backups.list())
-        self._add(column, self.backups_panel)
+        if self.ctx.is_sample:
+            note = SectionCard("Backups")
+            note.body.addWidget(Label(self.ctx.backups.unavailable_reason, wrap=True))
+            self._add(column, note)
+        else:
+            self.backups_panel = BackupsPanel(self._back_up_now, self._ask_restore)
+            self.backups_panel.show_backups(self.ctx.backups.list())
+            self._add(column, self.backups_panel)
         self._add(
             column,
             SamplePanel(
@@ -210,12 +232,9 @@ class SettingsScreen(Screen):
 
     # ----- backups
     def _back_up_now(self) -> None:
-        self.clear_notices()
-        self.ctx.backups.backup_now()
-        self.backups_panel.show_backups(self.ctx.backups.list())
-        self.notice_box.addWidget(
-            Notice("success", "Backup made. It is the first one in the list.")
-        )
+        result = self.ctx.backups.make_backup()
+        if self.show_result(result, {}, lambda: None):
+            self.backups_panel.show_backups(self.ctx.backups.list())
 
     def _ask_restore(self, info: BackupInfo) -> None:
         """Ask once: restoring replaces what is on screen, so say so before doing it."""

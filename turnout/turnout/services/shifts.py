@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
-from turnout.domain.constants import MAX_SERIES_SHIFTS
+from turnout.domain.constants import DATE_TEXT_MAX, MAX_SERIES_SHIFTS
 from turnout.domain.formatting import (
     WEEKDAYS,
     format_short_date,
@@ -28,6 +28,7 @@ from turnout.domain.shift_rules import (
     repeat_dates,
     validate_shift,
 )
+from turnout.domain.validation import check_date_range
 from turnout.services.cards import make_cards, monday_of, program_names, week_range_text
 from turnout.services.env import Env
 from turnout.services.results import Result, Undo, blocked, saved, stopped_by
@@ -99,9 +100,22 @@ class ShiftService:
                 if verb == "to fill"
                 else (f"{plural(open_places, 'place')} {verb}")
             )
-        urgent = max(
-            (c for c in cards if c.status is ShiftStatus.OPEN and c.open_places),
-            key=lambda c: (c.open_places, -c.starts_at.toordinal(), -c.shift_id),
+        now = self.env.clock.now()
+        urgent = min(
+            (
+                c
+                for c in cards
+                if c.status is ShiftStatus.OPEN and c.open_places and c.ends_at > now
+            ),
+            # A shift with an open place that needs a certificate comes first (those are the
+            # hardest to fill), then the soonest start, then the most open places, then the
+            # lower id so the answer never wobbles.
+            key=lambda c: (
+                not any(r.open and r.certificate for r in c.roles),
+                c.starts_at,
+                -c.open_places,
+                c.shift_id,
+            ),
             default=None,
         )
         return CoverageWeek(
@@ -194,12 +208,19 @@ class ShiftService:
             ),
         )
 
+    def role_names(self) -> tuple[str, ...]:
+        """Role names already used on shifts, most used first, for the shift form to offer."""
+        counts: dict[str, int] = {}
+        for row in self.env.shifts.all_role_names():
+            counts[row] = counts.get(row, 0) + 1
+        return tuple(sorted(counts, key=lambda n: (-counts[n], n.lower())))
+
     # ----- checking drafts (no writes)
     def _nearby(self, draft: ShiftDraft) -> list[NearbyShift]:
         """Shifts near the draft's time, for the travel-time warning."""
-        day = parse_date(draft.date)
-        if day is None:
-            return []
+        day = parse_date(draft.date) if len(draft.date) <= DATE_TEXT_MAX else None
+        if day is None or check_date_range(day, self.env.clock.today()):
+            return []  # not a usable date: the form check reports it, nothing is looked up
         lo = datetime.combine(day, datetime.min.time()) - timedelta(hours=1)
         hi = lo + timedelta(days=2)
         return [
@@ -215,9 +236,9 @@ class ShiftService:
 
     def preview_series(self, draft: ShiftDraft) -> SeriesPreview:
         """How many shifts a weekly repeat would create, and on which dates."""
-        first = parse_date(draft.date)
-        until = parse_date(draft.repeat_until)
-        if first is None:
+        first = parse_date(draft.date) if len(draft.date) <= DATE_TEXT_MAX else None
+        until = parse_date(draft.repeat_until) if len(draft.repeat_until) <= DATE_TEXT_MAX else None
+        if first is None or check_date_range(first, self.env.clock.today()):
             return SeriesPreview(0, (), "", "")
         dates = repeat_dates(first, until if until and until > first else None)[
             : MAX_SERIES_SHIFTS + 1
@@ -341,7 +362,7 @@ class ShiftService:
 
         def undo() -> None:
             if before is not None:
-                again, _ = validate_shift(before, date(2000, 1, 1))
+                again, _ = validate_shift(before, self.env.clock.today())
                 if again is not None:
                     self.env.shifts.update(shift_id, again)
 

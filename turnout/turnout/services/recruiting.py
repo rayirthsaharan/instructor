@@ -190,6 +190,13 @@ class RecruitingService:
         )
 
     # ----- at risk and certificates
+    def needs_check_ids(self) -> frozenset[int]:
+        """Everyone in the expiring-certificate list or the at-risk list (for a people filter)."""
+        return frozenset(
+            [e.volunteer_id for e in self.expiring_certificates()]
+            + [r.volunteer_id for r in self.at_risk()]
+        )
+
     def at_risk(self) -> tuple[AtRiskRow, ...]:
         """Active regulars who have gone quiet compared with their own usual pattern."""
         today = self.env.clock.today()

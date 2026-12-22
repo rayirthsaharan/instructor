@@ -161,7 +161,7 @@ class VolunteerService:
             return blocked(
                 [error("volunteer", "not_volunteer", "Sign in as a volunteer to sign up.")]
             )
-        return self.booking.book(me.id, role_id, confirm_warnings)
+        return self.booking.book(me.id, role_id, confirm_warnings, for_self=True)
 
     # ----- schedule and hours
     def schedule(self, session: Session) -> MySchedule | None:
@@ -195,7 +195,7 @@ class VolunteerService:
         row = self.env.bookings.get(booking_id)
         if me is None or row is None or row.booking.volunteer_id != me.id:
             return blocked([error("booking", "not_yours", "That shift is not on your schedule.")])
-        return self.booking.remove(booking_id)
+        return self.booking.remove(booking_id, for_self=True)
 
     def hours(self, session: Session) -> MyHours | None:
         """Past hours, progress toward the goal and the service record."""

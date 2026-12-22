@@ -58,6 +58,7 @@ class ImportPreview:
     summary: str  # "42 rows are ready. 3 need fixing: rows 7, 19 and 30."
     problem: str
     extra_columns: tuple[str, ...]
+    left_out: int = 0  # rows past the 5,000 limit, never checked or imported
 
 
 def _decode(raw: bytes) -> str:
@@ -141,7 +142,15 @@ class CsvImportService:
             rows.append(self._row(offset, values, ctx, seen))
         ready = sum(1 for r in rows if r.ready)
         bad = tuple(r.line for r in rows if not r.ready)
-        return ImportPreview(tuple(rows), ready, bad, _summary(ready, bad), "", extra)
+        left_out = max(0, len([c for c in body[MAX_ROWS:] if any(x.strip() for x in c)]))
+        summary = _summary(ready, bad)
+        if left_out:
+            summary += (
+                f" {plural(left_out, 'row')} past the first {MAX_ROWS:,} "
+                f"{'was' if left_out == 1 else 'were'} left out. Split the file and import "
+                f"the rest."
+            )
+        return ImportPreview(tuple(rows), ready, bad, summary, "", extra, left_out)
 
     @staticmethod
     def _row(

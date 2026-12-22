@@ -13,6 +13,7 @@ from pathlib import Path
 
 from turnout.domain.constants import SAMPLE_NOW
 from turnout.domain.issues import error
+from turnout.domain.validation import check_name
 from turnout.services.accounts import AccountService
 from turnout.services.ask import AskService
 from turnout.services.attendance import AttendanceService
@@ -32,6 +33,22 @@ from turnout.services.shifts import ShiftService
 from turnout.services.volunteer import VolunteerService
 from turnout.services.volunteer_views import Session
 from turnout.storage.database import Database
+from turnout.storage.lock import InstanceLock
+from turnout.storage.private import (
+    AlreadyOpenError,
+    DataFolderError,
+    FolderNotWritableError,
+    private_file,
+    private_folder,
+)
+
+__all__ = [
+    "AlreadyOpenError",
+    "AppContext",
+    "DataFolderError",
+    "DataPaths",
+    "FolderNotWritableError",
+]
 
 REAL_FILE = "turnout.db"
 SAMPLE_FILE = "sample.db"
@@ -57,6 +74,11 @@ class DataPaths:
     def backups(self) -> Path:
         """Daily backups of the real data."""
         return self.home / "backups"
+
+    @property
+    def sample_backups(self) -> Path:
+        """The sample's own backup folder, never the real one."""
+        return self.home / "sample-backups"
 
     @property
     def logs(self) -> Path:
@@ -89,13 +111,17 @@ class AppContext:
         self.matching = MatchingService(self.env, self.settings, self.booking)
         self.attendance = AttendanceService(self.env)
         self.recruiting = RecruitingService(self.env, self.settings)
+        self.people.attention = self.recruiting
         self.reports = ReportService(self.env, self.settings, self.recruiting)
         self.csv_import = CsvImportService(self.env, self.settings)
         self.ask = AskService(
             self.env, self.settings, self.shifts, self.matching, self.recruiting, self.reports
         )
         self.volunteer = VolunteerService(self.env, self.booking, self.reports)
-        self.backups = BackupService(self.env, paths.backups)
+        self.backups = BackupService(
+            self.env, paths.sample_backups if self.is_sample else paths.backups, self.is_sample
+        )
+        self._lock: InstanceLock | None = None
 
     # ----- opening
     @staticmethod
@@ -119,9 +145,17 @@ class AppContext:
     def open_real(paths: DataPaths | None = None, clock: Clock | None = None) -> AppContext:
         """Open (or create) the organization's own database with the system clock."""
         paths = paths or DataPaths.default()
-        paths.home.mkdir(parents=True, exist_ok=True)
-        clock = clock or Clock()
-        return AppContext(Database(paths.real_db, clock.now), clock, "real", paths)
+        private_folder(paths.home)
+        lock = InstanceLock(paths.real_db)
+        try:
+            clock = clock or Clock()
+            ctx = AppContext(Database(paths.real_db, clock.now), clock, "real", paths)
+        except BaseException:
+            lock.release()
+            raise
+        private_file(paths.real_db)
+        ctx._lock = lock
+        return ctx
 
     @staticmethod
     def open_sample(paths: DataPaths | None = None, reset: bool = False) -> AppContext:
@@ -129,15 +163,23 @@ class AppContext:
         from turnout.demo.sample import build_sample
 
         paths = paths or DataPaths.default()
-        paths.home.mkdir(parents=True, exist_ok=True)
-        if reset or not paths.sample_db.exists():
-            _remove_db(paths.sample_db)
-            clock = PinnedClock(SAMPLE_NOW)
-            db = Database(paths.sample_db, clock.now)
-            ctx = AppContext(db, clock, "sample", paths)
-            build_sample(ctx)
-            return ctx
-        return AppContext._reopen_sample(paths)
+        private_folder(paths.home)
+        lock = InstanceLock(paths.sample_db)
+        try:
+            if reset or not paths.sample_db.exists():
+                _remove_db(paths.sample_db)
+                clock = PinnedClock(SAMPLE_NOW)
+                db = Database(paths.sample_db, clock.now)
+                ctx = AppContext(db, clock, "sample", paths)
+                build_sample(ctx)
+            else:
+                ctx = AppContext._reopen_sample(paths)
+        except BaseException:
+            lock.release()
+            raise
+        private_file(paths.sample_db)
+        ctx._lock = lock
+        return ctx
 
     @staticmethod
     def _reopen_sample(paths: DataPaths) -> AppContext:
@@ -166,6 +208,17 @@ class AppContext:
         self, org_name: str, coordinator: str, password: str
     ) -> Result[Session]:
         """First run: name the organization and create the coordinator account."""
+        problems = [
+            *check_name(org_name, "organization name", "org_name"),
+            *check_name(coordinator, "name", "name"),
+            *self.accounts.check_password(password),
+        ]
+        if not self.accounts.needs_setup():
+            problems.append(
+                error("name", "account_exists", "A coordinator account already exists.")
+            )
+        if problems:
+            return blocked(problems)  # every problem at once, not one at a time
         done = self.settings.update(org_name=org_name)
         if not done.ok:
             return blocked(done.issues)
@@ -196,6 +249,9 @@ class AppContext:
     def close(self) -> None:
         """Close the database file (Windows will not release a file that is still open)."""
         self.db.close()
+        if self._lock is not None:
+            self._lock.release()
+            self._lock = None
 
 
 def _remove_db(path: Path) -> None:

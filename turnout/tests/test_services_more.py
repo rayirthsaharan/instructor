@@ -15,6 +15,7 @@ from turnout.domain.constants import LOCKOUT_SECONDS
 from turnout.domain.matching import Weights
 from turnout.domain.models import ApplicantStage, ApplicantStep, BookingStatus
 from turnout.domain.report_math import GroupBy, Measure
+from turnout.services.accounts import AccountService
 from turnout.services.app import AppContext, DataPaths
 from turnout.services.clock import PinnedClock
 from turnout.services.report_views import ReportSpec
@@ -57,16 +58,16 @@ def test_change_password(empty: AppContext) -> None:
 
 
 def test_five_wrong_tries_pause_for_30_seconds(sample: AppContext) -> None:
-    clock = sample.clock
-    assert isinstance(clock, PinnedClock)
+    now = [0.0]  # the pause runs on its own timer, not on the pinned sample clock
+    accounts = AccountService(sample.env, lambda: now[0])
     for _ in range(5):
-        assert not sample.accounts.sign_in_volunteer("Maya Chen", "0000").ok
-    paused = sample.accounts.sign_in_volunteer("Maya Chen", "2468")
+        assert not accounts.sign_in_volunteer("Maya Chen", "0000").ok
+    paused = accounts.sign_in_volunteer("Maya Chen", "2468")
     assert not paused.ok and "locked" in codes(paused)  # even the right PIN waits
     assert str(LOCKOUT_SECONDS) in paused.issues[0].message
-    assert sample.accounts.sign_in_volunteer("Daniel Okafor", "0000").issues[0].code != "locked"
-    clock.set(clock.now() + timedelta(seconds=LOCKOUT_SECONDS + 1))
-    assert sample.accounts.sign_in_volunteer("Maya Chen", "2468").ok
+    assert accounts.sign_in_volunteer("Daniel Okafor", "0000").issues[0].code != "locked"
+    now[0] += LOCKOUT_SECONDS + 1
+    assert accounts.sign_in_volunteer("Maya Chen", "2468").ok
 
 
 def test_pin_rules_and_inactive_cannot_sign_in(empty: AppContext) -> None:

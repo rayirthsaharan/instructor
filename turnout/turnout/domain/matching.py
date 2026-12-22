@@ -19,8 +19,14 @@ from turnout.domain.constants import (
     REST_CAP_DAYS,
     WEIGHT_TOTAL,
 )
-from turnout.domain.eligibility import Exclusion, first_exclusion
-from turnout.domain.formatting import format_short_month_year, join_words, plural
+from turnout.domain.eligibility import Exclusion, first_exclusion, times_unknown
+from turnout.domain.formatting import (
+    format_clock_range,
+    format_short_month_year,
+    format_time_range,
+    join_words,
+    plural,
+)
 from turnout.domain.models import Shift, ShiftRole, Volunteer, VolunteerStats
 
 
@@ -86,6 +92,16 @@ class Match:
     summary: str
     attended: int
     no_shows: int
+    times_known: bool = True  # False when no free times are recorded (listed after the rest)
+
+
+@dataclass(frozen=True)
+class NotFree:
+    """A qualified person whose recorded free times do not fit the shift."""
+
+    volunteer_id: int
+    name: str
+    reason: str  # "Free Saturday 1:00 to 5:00 pm, not 8:00 to 11:00 am."
 
 
 @dataclass(frozen=True)
@@ -94,6 +110,7 @@ class MatchResult:
 
     matches: tuple[Match, ...]
     excluded: tuple[tuple[Exclusion, int], ...]
+    not_free: tuple[NotFree, ...] = ()
 
     @property
     def excluded_total(self) -> int:
@@ -212,6 +229,7 @@ def score_person(
         summary=_summary(volunteer, stats, ctx),
         attended=stats.attended,
         no_shows=stats.no_shows,
+        times_known=not times_unknown(volunteer),
     )
 
 
@@ -244,6 +262,8 @@ def _summary(volunteer: Volunteer, stats: VolunteerStats, ctx: RoleContext) -> s
     missing = sorted(role.preferred_skills - volunteer.skills)
     if missing:
         parts.append(f"No {join_words([m.lower() for m in missing])}.")
+    if times_unknown(volunteer):
+        parts.append("Free times not recorded.")
     return " ".join(parts)
 
 
@@ -261,6 +281,7 @@ def rank_people(
     Ties are broken by name so the same data always gives the same order.
     """
     matches: list[Match] = []
+    not_free: list[NotFree] = []
     removed: Counter[Exclusion] = Counter()
     for person in people:
         if person.id in skip_ids:
@@ -268,10 +289,24 @@ def rank_people(
         reason = first_exclusion(person, ctx.role, ctx.shift, person.id in busy_ids)
         if reason:
             removed[reason] += 1
+            if reason is Exclusion.NOT_FREE and person.id not in busy_ids:
+                not_free.append(NotFree(person.id, person.name, _free_reason(person, ctx)))
             continue
         matches.append(
             score_person(person, stats.get(person.id, VolunteerStats()), ctx, weights, neighbors)
         )
-    matches.sort(key=lambda m: (-m.exact_score, m.name, m.volunteer_id))
+    matches.sort(key=lambda m: (not m.times_known, -m.exact_score, m.name, m.volunteer_id))
+    not_free.sort(key=lambda n: (n.name, n.volunteer_id))
     excluded = tuple((r, removed[r]) for r in Exclusion if removed[r])
-    return MatchResult(tuple(matches), excluded)
+    return MatchResult(tuple(matches), excluded, tuple(not_free))
+
+
+def _free_reason(person: Volunteer, ctx: RoleContext) -> str:
+    """Why a qualified person is not free: what they said, against what the shift needs."""
+    wanted = ctx.shift.starts_at
+    same_day = [w for w in person.availability if w.weekday == wanted.weekday()]
+    day = wanted.strftime("%A")
+    if not same_day:
+        return f"Not free on {day}s."
+    spans = join_words([format_clock_range(w.start, w.end) for w in same_day])
+    return f"Free {day} {spans}, not {format_time_range(wanted, ctx.shift.ends_at)}."

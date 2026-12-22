@@ -31,7 +31,7 @@ class CheckInCard(QWidget):
         row.setContentsMargins(t.space(5), t.space(4), t.space(5), t.space(4))
         text = QVBoxLayout()
         text.setSpacing(t.space(1))
-        text.addWidget(Label(name, "kiosk_name"))
+        text.addWidget(Label(name, "kiosk_name", elide=True))
         detail = Label(role, "kiosk_detail", "quiet")
         text.addWidget(detail)
         row.addLayout(text, 1)

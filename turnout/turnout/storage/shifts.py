@@ -187,6 +187,10 @@ class ShiftRepo:
         rows = self.db.rows("SELECT id, name FROM shift_role WHERE shift_id = ?", (shift_id,))
         return {r["name"]: r["id"] for r in rows}
 
+    def all_role_names(self) -> list[str]:
+        """Every role name on every shift, one entry per use."""
+        return [r["name"] for r in self.db.rows("SELECT name FROM shift_role")]
+
     def next_series_id(self) -> int:
         """A new id for a repeating series."""
         row = self.db.rows("SELECT COALESCE(MAX(series_id), 0) + 1 AS n FROM shift")[0]

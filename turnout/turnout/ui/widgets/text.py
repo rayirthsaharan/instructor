@@ -5,7 +5,8 @@ from __future__ import annotations
 from html import escape
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QLabel, QWidget
+from PySide6.QtGui import QPainter, QPaintEvent
+from PySide6.QtWidgets import QLabel, QSizePolicy, QWidget
 
 from turnout.ui import theme
 from turnout.ui.widgets.base import bind_font, restyle
@@ -36,9 +37,14 @@ class Label(QLabel):
         wrap: bool = False,
         rich: bool = False,
         line: str | None = None,
+        elide: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(text, parent)
+        self._elide = elide
+        if elide:  # one line that shortens with "..." instead of widening the page
+            self.setToolTip(text)
+            self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.setTextFormat(Qt.TextFormat.RichText if rich else Qt.TextFormat.PlainText)
         self.setWordWrap(wrap)
         self.setProperty("role", role)
@@ -54,6 +60,29 @@ class Label(QLabel):
         self.setProperty("tone", tone)
         restyle(self)
 
+    def setText(self, text: str) -> None:  # noqa: N802
+        """Set the text; an eliding label keeps the whole name as its tooltip."""
+        super().setText(text)
+        if self._elide:
+            self.setToolTip(text)
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        """Eliding labels draw one line cut with an ellipsis."""
+        if not self._elide:
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        painter.setFont(self.font())
+        painter.setPen(self.palette().windowText().color())
+        rect = self.contentsRect()
+        shown = painter.fontMetrics().elidedText(
+            self.text(), Qt.TextElideMode.ElideRight, rect.width()
+        )
+        painter.drawText(
+            rect, int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft), shown
+        )
+        painter.end()
+
     def sizeHint(self) -> QSize:
         """One-line labels take the mockup's line height instead of the font's own."""
         hint = super().sizeHint()
@@ -64,6 +93,8 @@ class Label(QLabel):
     def minimumSizeHint(self) -> QSize:
         """Same as the size hint for one-line labels."""
         hint = super().minimumSizeHint()
+        if self._elide:
+            return QSize(theme.current().s(48), self._line_h())
         if self.wordWrap():
             return hint
         return QSize(hint.width(), self._line_h())

@@ -318,8 +318,10 @@ class AskOverlay(QWidget):
         if initial_text:
             self.input.setText(initial_text)
         self.input.setFocus(Qt.FocusReason.ShortcutFocusReason)
-        self.input.deselect()
-        self.input.setCursorPosition(len(self.input.text()))
+        if initial_text:
+            self.input.setCursorPosition(len(self.input.text()))
+        else:
+            self.input.selectAll()  # typing replaces the old question
 
     def close_overlay(self) -> None:
         """Hide the overlay and give focus back to where it was."""

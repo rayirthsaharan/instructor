@@ -8,7 +8,7 @@ from datetime import timedelta
 from turnout.domain.constants import LATE_GRACE_MINUTES
 from turnout.domain.formatting import format_hours
 from turnout.domain.issues import Issue, Kind, error, warning
-from turnout.domain.models import LIVE_BOOKING, BookingStatus, ShiftStatus
+from turnout.domain.models import LIVE_BOOKING, BookingStatus, Shift, ShiftStatus
 from turnout.domain.shift_rules import validate_hours
 from turnout.services.env import Env
 from turnout.services.results import Result, Undo, blocked, saved, stopped_by
@@ -19,6 +19,7 @@ from turnout.services.views import (
     CloseInput,
     CloseRow,
 )
+from turnout.storage.bookings import BookingRow
 
 _FINAL = (BookingStatus.ATTENDED, BookingStatus.NO_SHOW, BookingStatus.EXCUSED)
 
@@ -151,23 +152,10 @@ class AttendanceService:
         ]
         return CloseForm(shift_id, shift.title, hours, tuple(rows))
 
-    def close(
-        self, shift_id: int, answers: Sequence[CloseInput], confirm_warnings: bool = False
-    ) -> Result[int]:
-        """Close a shift. Everyone booked must be attended, no-show or excused.
-
-        Attended minutes (default: the shift length, in quarter hours) are the only source of
-        hours anywhere in the app. Returns the number of people recorded; Undo reopens the shift.
-        """
-        shift = self.env.shifts.get(shift_id)
-        if shift is None or shift.status is not ShiftStatus.OPEN:
-            return blocked([error("shift", "not_open", "Only an open shift can be closed.")])
-        rows = {
-            r.booking.id: r
-            for r in self.env.bookings.for_shift(shift_id)
-            if r.booking.status in (*LIVE_BOOKING, *_FINAL)
-        }
-        given = {a.booking_id: a for a in answers}
+    def _check_answers(
+        self, shift: Shift, rows: dict[int, BookingRow], given: dict[int, CloseInput]
+    ) -> tuple[list[Issue], dict[int, int]]:
+        """Every person needs an answer; attended minutes are checked like the close form."""
         issues: list[Issue] = []
         minutes: dict[int, int] = {}
         for bid, row in rows.items():
@@ -196,6 +184,47 @@ class AttendanceService:
                     for i in problems
                 ]
                 minutes[bid] = value or 0
+        return issues, minutes
+
+    def _write(
+        self,
+        shift: Shift,
+        rows: dict[int, BookingRow],
+        given: dict[int, CloseInput],
+        minutes: dict[int, int],
+        summary: str,
+    ) -> None:
+        """Save every answer in the open transaction."""
+        for bid, row in rows.items():
+            answer = given[bid]
+            attended = answer.status is BookingStatus.ATTENDED
+            self.env.bookings.update(
+                bid,
+                answer.status,
+                row.booking.checked_in_at,
+                minutes[bid] if attended else 0,
+                answer.reason.strip() if attended else row.booking.note,
+                f"{summary}: {answer.status.value}",
+            )
+
+    def close(
+        self, shift_id: int, answers: Sequence[CloseInput], confirm_warnings: bool = False
+    ) -> Result[int]:
+        """Close a shift. Everyone booked must be attended, no-show or excused.
+
+        Attended minutes (default: the shift length, in quarter hours) are the only source of
+        hours anywhere in the app. Returns the number of people recorded; Undo reopens the shift.
+        """
+        shift = self.env.shifts.get(shift_id)
+        if shift is None or shift.status is not ShiftStatus.OPEN:
+            return blocked([error("shift", "not_open", "Only an open shift can be closed.")])
+        rows = {
+            r.booking.id: r
+            for r in self.env.bookings.for_shift(shift_id)
+            if r.booking.status in (*LIVE_BOOKING, *_FINAL)
+        }
+        given = {a.booking_id: a for a in answers}
+        issues, minutes = self._check_answers(shift, rows, given)
         if shift.starts_at > self.env.clock.now():
             issues.append(
                 warning("shift", "not_started", "This shift has not started yet. Close it anyway?")
@@ -203,17 +232,7 @@ class AttendanceService:
         if stopped_by(issues, confirm_warnings):
             return Result(False, None, tuple(issues))
         with self.env.db.transaction():
-            for bid, row in rows.items():
-                answer = given[bid]
-                attended = answer.status is BookingStatus.ATTENDED
-                self.env.bookings.update(
-                    bid,
-                    answer.status,
-                    row.booking.checked_in_at,
-                    minutes[bid] if attended else 0,
-                    answer.reason.strip() if attended else row.booking.note,
-                    f"Closed shift: {answer.status.value}",
-                )
+            self._write(shift, rows, given, minutes, "Closed shift")
             self.env.shifts.set_status(shift_id, ShiftStatus.CLOSED, f"Closed shift {shift.title}")
         originals = [r.booking for r in rows.values()]
 
@@ -227,3 +246,94 @@ class AttendanceService:
 
         count = len(rows)
         return saved(count, f"Closed {shift.title}.", Undo("Undo close", undo), tuple(issues))
+
+    def correct_form(self, shift_id: int) -> CloseForm | None:
+        """The close form for a closed shift, filled with what was recorded."""
+        shift = self.env.shifts.get(shift_id)
+        if shift is None or shift.status is not ShiftStatus.CLOSED:
+            return None
+        rows = [
+            CloseRow(
+                r.booking.id,
+                r.volunteer_name,
+                r.role_name,
+                r.booking.status,
+                format_hours(r.booking.minutes or 0),
+            )
+            for r in self.env.bookings.for_shift(shift_id)
+            if r.booking.status in _FINAL
+        ]
+        return CloseForm(shift_id, shift.title, format_hours(shift.minutes), tuple(rows))
+
+    def correct(
+        self,
+        shift_id: int,
+        changes: Sequence[CloseInput],
+        reason: str,
+        confirm_warnings: bool = False,
+    ) -> Result[int]:
+        """Fix attendance or hours on a closed shift (coordinators only; the screen checks).
+
+        A reason is required. Same checks as close, one transaction, logged with the reason,
+        and Undo puts every person back as they were. Returns the number of people changed.
+        """
+        shift = self.env.shifts.get(shift_id)
+        if shift is None or shift.status is not ShiftStatus.CLOSED:
+            return blocked([error("shift", "not_closed", "Only a closed shift can be corrected.")])
+        note = " ".join(reason.split())
+        issues: list[Issue] = []
+        if not note:
+            issues.append(
+                error("reason", "reason_needed", "Say why the record is being corrected.")
+            )
+        rows = {
+            r.booking.id: r
+            for r in self.env.bookings.for_shift(shift_id)
+            if r.booking.status in _FINAL
+        }
+        given = {a.booking_id: a for a in changes}
+        for bid, row in rows.items():
+            given.setdefault(
+                bid,
+                CloseInput(
+                    bid,
+                    row.booking.status,
+                    format_hours(row.booking.minutes or 0),
+                    row.booking.note,
+                ),
+            )
+        found, minutes = self._check_answers(shift, rows, given)
+        issues += found
+        issues += [
+            error("rows", "unknown_booking", "That person is not on this shift.", Kind.SEMANTIC)
+            for bid in given
+            if bid not in rows
+        ]
+        if stopped_by(issues, confirm_warnings):
+            return Result(False, None, tuple(issues))
+        changed = {
+            bid: row
+            for bid, row in rows.items()
+            if (given[bid].status, minutes.get(bid, 0))
+            != (row.booking.status, row.booking.minutes or 0)
+            or (given[bid].status is BookingStatus.ATTENDED and given[bid].reason.strip())
+            != (row.booking.note if given[bid].status is BookingStatus.ATTENDED else "")
+        }
+        with self.env.db.transaction():
+            self._write(
+                shift,
+                changed,
+                given,
+                minutes,
+                f"Corrected closed shift {shift.title} ({note})",
+            )
+        originals = [r.booking for r in changed.values()]
+
+        def undo() -> None:
+            with self.env.db.transaction():
+                for original in originals:
+                    self.env.bookings.restore(original, original.id, "Correction undone")
+
+        return saved(
+            len(changed), f"Corrected {shift.title}.", Undo("Undo correction", undo), tuple(issues)
+        )

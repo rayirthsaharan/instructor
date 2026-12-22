@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Protocol
 
 from turnout.domain.constants import EXPIRY_WARNING_DAYS
 from turnout.domain.formatting import (
@@ -109,6 +110,13 @@ def draft_of(person: Volunteer) -> VolunteerDraft:
     )
 
 
+class AttentionSource(Protocol):
+    """Who needs a check: a certificate ending soon, or a regular who has gone quiet."""
+
+    def needs_check_ids(self) -> frozenset[int]:
+        """Volunteer ids to show under "See who needs a check"."""
+
+
 class PeopleService:
     """Volunteers and applicants as a coordinator sees them."""
 
@@ -116,6 +124,7 @@ class PeopleService:
         """Use the shared toolbox."""
         self.env = env
         self.settings = settings
+        self.attention: AttentionSource | None = None  # set by AppContext (recruiting)
 
     # ----- checking
     def _context(self, self_id: int | None) -> VolunteerContext:
@@ -172,6 +181,9 @@ class PeopleService:
         """People matching every filter given. Archived people are on their own list."""
         everyone = [p for p in self.env.people.all() if p.status is not VolunteerStatus.ARCHIVED]
         shown = [p for p in everyone if matches(p, flt)]
+        if flt.needs_check and self.attention is not None:
+            wanted = self.attention.needs_check_ids()
+            shown = [p for p in shown if p.id in wanted]
         rows = self._rows(shown, self.env.people.stats())
         skills = tuple(self.env.people.vocabulary()[0])
         return PeopleList(

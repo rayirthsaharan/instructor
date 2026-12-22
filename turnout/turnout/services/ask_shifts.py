@@ -1,112 +1,199 @@
-"""Ask: answers about shifts, coverage, totals, the asker's own data and help."""
+"""Ask: answers about shifts to come (short, open, who is working, who to ask) and one program."""
 
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 
-from turnout.domain.formatting import (
-    format_date,
-    format_time,
-    hours_text,
-    join_words,
-    plural,
-)
+from turnout.domain.formatting import format_date, format_time, hours_text, join_words, plural
 from turnout.domain.models import ShiftStatus
 from turnout.domain.question_intents import Intent
-from turnout.domain.questions import Reading
+from turnout.domain.questions import Entity, Reading
 from turnout.domain.report_math import GroupBy, Measure
 from turnout.services.ask_context import AskContext, Reply
 from turnout.services.ask_views import AnswerRow, Target
-from turnout.services.help_topics import best_topics
-from turnout.services.report_views import ReportSpec
+from turnout.services.views import ShiftCard
 from turnout.services.volunteer_views import Session
 
 
-def _short_rows(ask: AskContext, start: date, end: date) -> list[AnswerRow]:
-    """Open shifts with open places in the days, as answer rows."""
+def _cards(ask: AskContext, r: Reading, start: date, end: date) -> list[ShiftCard]:
+    """Open shifts in the days asked (only the named days, of one program when named)."""
+    program = ask.program(r)
     cards = ask.shifts.cards_between(
         datetime.combine(start, time.min), datetime.combine(end + timedelta(days=1), time.min)
     )
-    rows = []
-    for c in cards:
-        if c.status is not ShiftStatus.OPEN or not c.open_places:
-            continue
-        roles = join_words([f"{x.name} {x.open}" for x in c.roles if x.open])
-        rows.append(
-            AnswerRow(
-                f"{c.date_label}: {c.title}",
-                f"{plural(c.open_places, 'place')} open: {roles}",
-                Target("coverage", c.shift_id),
-            )
-        )
-    return rows
+    return [c for c in cards if (not program or c.program_id == program.id)
+            and (r.when is None or r.when.covers(c.starts_at.date()))
+            and c.status is not ShiftStatus.CANCELLED]  # fmt: skip
+
+
+def _short(cards: list[ShiftCard]) -> list[ShiftCard]:
+    """Open shifts that still have open places."""
+    return [c for c in cards if c.status is ShiftStatus.OPEN and c.open_places]
+
+
+def _short_row(c: ShiftCard) -> AnswerRow:
+    roles = join_words([f"{x.name} {x.open}" for x in c.roles if x.open])
+    places = plural(c.open_places, "place")
+    return AnswerRow(f"{c.date_label}: {c.title}", f"{places} open: {roles}",
+                     Target("coverage", c.shift_id))  # fmt: skip
+
+
+def _what(program: Entity | None) -> str:
+    return f"{program.value} shift" if program else "shift"
 
 
 def short_shifts(ask: AskContext, r: Reading, s: Session) -> Reply:
-    """Which shifts have open places."""
+    """Which shifts have open places (in one program when the question names one)."""
     start, end, label = ask.span(r, 7, forward=True)
-    rows = _short_rows(ask, start, end)
-    head = (
-        f"{plural(len(rows), 'shift')} {'is' if len(rows) == 1 else 'are'} short {label}."
-        if rows
-        else f"No shift is short {label}."
-    )
+    rows = [_short_row(c) for c in _short(_cards(ask, r, start, end))]
+    shift, one = _what(ask.program(r)), len(rows) == 1
     if r.intent is Intent.OPEN_SHIFTS:
-        head = (
-            f"{plural(len(rows), 'shift')} {'has' if len(rows) == 1 else 'have'} open places "
-            f"{label}."
-            if rows
-            else f"No shift has open places {label}."
-        )
+        head = (f"{plural(len(rows), shift)} {'has' if one else 'have'} open places {label}."
+                if rows else f"No {shift} has open places {label}.")  # fmt: skip
+    else:
+        head = (f"{plural(len(rows), shift)} {'is' if one else 'are'} short {label}."
+                if rows else f"No {shift} is short {label}.")  # fmt: skip
     return head, rows, Target("coverage", None, "Open Coverage")
 
 
 def open_shifts(ask: AskContext, r: Reading, s: Session) -> Reply:
-    """Open shifts (for volunteers, a pointer to Find a shift)."""
-    head, rows, target = short_shifts(ask, r, s)
-    if not s.is_coordinator:
-        return head, rows, Target("find_a_shift", None, "Open Find a shift")
-    return head, rows, target
+    """Open shifts. A volunteer gets only what their Find a shift would offer them."""
+    if s.is_coordinator:
+        return short_shifts(ask, r, s)
+    start, end, label = ask.span(r, 7, forward=True)
+    program = ask.program(r)
+    rows: list[AnswerRow] = []
+    hidden: list[str] = []
+    monday = start - timedelta(days=start.weekday())
+    while monday <= end and len(hidden) < 6:
+        week = ask.volunteer.home(s, monday)
+        for x in week.suggestions if week else ():
+            shift = ask.env.shifts.get(x.shift_id)
+            day = shift.starts_at.date() if shift else start
+            if not start <= day <= end or (r.when and not r.when.covers(day)):
+                continue
+            if program and shift and shift.program_id != program.id:
+                continue
+            rows.append(
+                AnswerRow(f"{x.date_label}: {x.heading}", f"{x.time_label}. {x.place_line}")
+            )
+        if week and week.hidden_text:
+            hidden.append(week.hidden_text)
+        monday += timedelta(days=7)
+    one = len(rows) == 1
+    head = (f"{plural(len(rows), 'shift')} {'suits' if one else 'suit'} you {label}."
+            if rows else f"No open shift suits you {label}.")  # fmt: skip
+    rows += [AnswerRow(h) for h in dict.fromkeys(hidden)]
+    return head, rows, Target("find_a_shift", None, "Open Find a shift")
 
 
-def total_hours(ask: AskContext, r: Reading, s: Session) -> Reply:
-    """All hours in a period."""
-    start, end, label = ask.span(r, 90)
-    rows, result = ask.report(Measure.HOURS, GroupBy.PROGRAM, start, end)
-    totals = result.totals
+def who_to_ask(ask: AskContext, r: Reading, s: Session) -> Reply:
+    """'Who should I ask for Saturday?': the short places then, and the best match for each."""
+    start, end, label = ask.span(r, 7, forward=True)
+    wanted = {e.value for e in r.entities if e.kind in ("certificate", "skill")}
+    rows = []
+    for c in _short(_cards(ask, r, start, end)):
+        for role in c.roles:
+            if not role.open or (wanted and not wanted & {role.certificate, role.name}):
+                continue
+            listing = ask.matching.who_to_ask(role.role_id)
+            best = listing.matches[0] if listing and listing.matches else None
+            ask_who = f"ask {best.name} ({best.score})" if best else "no one fits"
+            rows.append(AnswerRow(f"{c.date_label}: {c.title}, {role.name}",
+                                  f"{plural(role.open, 'place')} open; {ask_who}",
+                                  Target("coverage", c.shift_id)))  # fmt: skip
+    if not rows:
+        return f"No places need filling {label}.", [], Target("coverage", None, "Open Coverage")
+    head = (f"{plural(len(rows), 'role')} {'needs' if len(rows) == 1 else 'need'} people {label}. "
+            "Open a shift in Coverage to see everyone who fits.")  # fmt: skip
+    return head, rows, rows[0].target
+
+
+def who_working(ask: AskContext, r: Reading, s: Session) -> Reply:
+    """'Who is working on Thursday?': everyone booked on shifts in the time asked."""
+    start, end, label = ask.span(r, 1, forward=True)
+    rows = []
+    for c in _cards(ask, r, start, end):
+        for b in ask.env.bookings.for_shift(c.shift_id):
+            rows.append(AnswerRow(b.volunteer_name, f"{c.date_label}: {c.title}, {b.role_name}",
+                                  Target("person", b.booking.volunteer_id)))  # fmt: skip
+    people = len({x.title for x in rows})
+    if not rows:
+        return f"No one is booked {label}.", [], Target("coverage", None, "Open Coverage")
+    who = plural(people, "person", "people")
     return (
-        f"We logged {hours_text(totals.hours * 60)} {label}, by "
-        f"{plural(totals.people, 'person', 'people')}.",
+        f"{who} {'is' if people == 1 else 'are'} booked {label}.",
         rows,
-        Target("reports", None, "Open Reports"),
+        Target("coverage", None, "Open Coverage"),
     )
 
 
-def coverage_rate(ask: AskContext, r: Reading, s: Session) -> Reply:
-    """How well each program fills its places."""
-    start, end, _ = ask.span(r, 90)
-    result = ask.reports.run(ReportSpec(Measure.PLACES, GroupBy.PROGRAM, start, end))
-    rows = [AnswerRow(x.label, f"{x.cells[4]} places filled") for x in result.rows]
-    return f"{result.headline}.", rows, Target("reports", None, "Open Reports")
+def shift_list(ask: AskContext, r: Reading, s: Session) -> Reply:
+    """'Shifts next month' or a day on its own: the shifts then, and how full each is."""
+    if not s.is_coordinator:
+        return open_shifts(ask, r, s)
+    start, end, label = ask.span(r, 7, forward=True)
+    cards = _cards(ask, r, start, end)
+    rows = [AnswerRow(f"{c.date_label}: {c.title}", f"{c.time_label}. {c.status_label}",
+                      Target("coverage", c.shift_id)) for c in cards]  # fmt: skip
+    shift = _what(ask.program(r))
+    head = (f"{plural(len(rows), shift)} {label}; {len(_short(cards))} still need people."
+            if rows else f"No {shift}s {label}.")  # fmt: skip
+    return head, rows, Target("coverage", None, "Open Coverage")
+
+
+def program_summary(ask: AskContext, r: Reading, s: Session) -> Reply:
+    """A program on its own: hours in the last 90 days and its shifts in the next two weeks."""
+    program = ask.program(r)
+    if program is None:
+        return "Tell me which program you mean.", [], None
+    today = ask.today()
+    start, end = (r.when.start, r.when.end) if r.when else (today, today + timedelta(days=13))
+    cards = _cards(ask, r, start, end)
+    _, result = ask.report(
+        Measure.HOURS, GroupBy.PROGRAM, today - timedelta(days=90), today, program
+    )
+    rows = [_short_row(c) if c.open_places else AnswerRow(f"{c.date_label}: {c.title}",
+            c.status_label, Target("coverage", c.shift_id)) for c in cards]  # fmt: skip
+    span = f"from {format_date(start)} to {format_date(end)}"
+    head = (f"{program.value}: {hours_text(result.totals.hours * 60)} in the last 90 days; "
+            f"{plural(len(cards), 'shift')} {span}, {len(_short(cards))} short.")  # fmt: skip
+    return head, rows, Target("programs", program.id, "Open Programs")
 
 
 def my_hours(ask: AskContext, r: Reading, s: Session) -> Reply:
-    """The signed-in volunteer's hours."""
+    """The signed-in volunteer's hours, and how many are left to a goal (theirs or one typed)."""
     if s.volunteer_id is None:
         return "Hours belong to volunteers. Sign in as a volunteer to see yours.", [], None
+    if r.when is not None:  # "how many hours did I do last month"
+        start, end, label = ask.span(r, 30)
+        part = ask.reports.service_record(s.volunteer_id, start, end)
+        assert part is not None
+        rows = [AnswerRow(f"{x.day_label}: {x.title}", x.hours_label) for x in part.rows[-8:]]
+        return (
+            f"You logged {part.total_label} {label}.",
+            rows,
+            Target("my_hours", None, "Open My hours"),
+        )
     record = ask.reports.service_record(s.volunteer_id)
     assert record is not None
-    goal = (
-        f", and your goal is {record.goal_label.removeprefix('Goal: ')}."
-        if record.goal_label
-        else "."
-    )
+    me = ask.env.people.get(s.volunteer_id)
+    goal = me.goal_hours if me else None
+    stats = ask.env.people.stats().get(s.volunteer_id)
+    done = stats.minutes / 60 if stats else 0.0
     rows = [AnswerRow(f"{x.day_label}: {x.title}", x.hours_label) for x in record.rows[-5:]]
-    return (
-        f"You have {record.total_label}{goal}",
-        rows,
-        Target("my_hours", None, "Open My hours"),
-    )
+    if r.number:
+        left = max(r.number - done, 0)
+        tail = (
+            f"; {hours_text(left * 60)} more to reach {r.number}."
+            if left
+            else (f", so you have reached {r.number}.")
+        )
+    elif goal:
+        tail = f", and your goal is {goal:g} hours."
+    else:
+        tail = "."
+    return f"You have {record.total_label}{tail}", rows, Target("my_hours", None, "Open My hours")
 
 
 def my_next_shift(ask: AskContext, r: Reading, s: Session) -> Reply:
@@ -115,24 +202,21 @@ def my_next_shift(ask: AskContext, r: Reading, s: Session) -> Reply:
         return "Shifts belong to volunteers. Sign in as a volunteer to see yours.", [], None
     nxt = ask.env.bookings.next_by_person(ask.env.clock.now()).get(s.volunteer_id)
     if nxt is None:
-        return (
-            "You have no coming shifts. Find one that suits you.",
-            [],
-            Target("find_a_shift", None, "Open Find a shift"),
-        )
-    return (
-        f"Your next shift is {format_date(nxt.shift.starts_at)}, "
-        f"{format_time(nxt.shift.starts_at)}: {nxt.shift.title}.",
-        [AnswerRow(nxt.shift.title, f"{nxt.shift.place}, {nxt.role_name}")],
-        Target("my_schedule", None, "Open My schedule"),
-    )
+        return ("You have no coming shifts. Find one that suits you.", [],
+                Target("find_a_shift", None, "Open Find a shift"))  # fmt: skip
+    return (f"Your next shift is {format_date(nxt.shift.starts_at)}, "
+            f"{format_time(nxt.shift.starts_at)}: {nxt.shift.title}.",
+            [AnswerRow(nxt.shift.title, f"{nxt.shift.place}, {nxt.role_name}")],
+            Target("my_schedule", None, "Open My schedule"))  # fmt: skip
 
 
 def help(ask: AskContext, r: Reading, s: Session) -> Reply:
-    """A how-to answer from the help topics."""
-    topics = best_topics(r.text)
-    if not topics:
+    """A how-to answer: the help topic the reading step picked (already limited to the role)."""
+    topic = r.topic
+    if topic is None:
         return "Open Help to search the guides.", [], Target("help", None, "Open Help")
-    first = topics[0]
-    rows = [AnswerRow(first.answer)] + [AnswerRow(t.title, "Related") for t in topics[1:]]
-    return first.title + ".", rows, Target(first.screen, None, "Open this screen")
+    return (
+        topic.title + ".",
+        [AnswerRow(topic.answer)],
+        Target(topic.screen, None, "Open this screen"),
+    )

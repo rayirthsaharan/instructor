@@ -12,12 +12,20 @@ from datetime import date, time
 
 from turnout.domain.constants import (
     ADULT_AGE,
+    DATE_TEXT_MAX,
+    EMAIL_MAX,
+    FIRST_YEAR,
+    LIST_MAX,
     MAX_AGE,
     NAME_MAX,
     NAME_MIN,
     PHONE_DIGITS,
+    PHONE_TEXT_MAX,
+    SHORT_TEXT_MAX,
+    YEARS_AHEAD,
 )
 from turnout.domain.formatting import (
+    format_date,
     format_phone,
     format_short_date,
     parse_date,
@@ -28,7 +36,7 @@ from turnout.domain.issues import Issue, Kind, Level, error, warning
 from turnout.domain.models import Availability, Certificate, age_on
 
 _EMAIL = re.compile(r"^[^@\s,;<>()]+@[^@\s,;<>()]+\.[^@\s,;<>()]{2,}$")
-_FIELD_MAX = 120
+_FIELD_MAX = SHORT_TEXT_MAX
 
 
 @dataclass(frozen=True)
@@ -100,11 +108,67 @@ def clean_text(text: str) -> str:
     return " ".join("".join(ch if ch.isprintable() else " " for ch in text).split())
 
 
+def too_long(field_name: str, text: str, limit: int, label: str) -> list[Issue]:
+    """An error when the text is longer than the limit. Call it before any pattern or parse."""
+    if len(text) <= limit:
+        return []
+    return [
+        error(
+            field_name,
+            "text_long",
+            f"The {label} can have up to {limit} characters. This one has {len(text)}.",
+        )
+    ]
+
+
+def too_many(field_name: str, count: int, label: str) -> list[Issue]:
+    """An error when a list holds more entries than any real record would."""
+    if count <= LIST_MAX:
+        return []
+    return [error(field_name, "list_long", f"Add up to {LIST_MAX} {label}. There are {count}.")]
+
+
+def check_date_range(day: date, today: date, field_name: str = "date") -> list[Issue]:
+    """Shift and hours dates run from the year 2000 to two years ahead."""
+    latest = _years_ahead(today)
+    if day.year >= FIRST_YEAR and day <= latest:
+        return []
+    return [
+        error(
+            field_name,
+            "date_range",
+            f"Choose a date from January 1, {FIRST_YEAR} to {format_date(latest)}.",
+            Kind.SEMANTIC,
+        )
+    ]
+
+
+def _years_ahead(today: date) -> date:
+    """The latest date allowed: two years from today."""
+    try:
+        return today.replace(year=today.year + YEARS_AHEAD)
+    except ValueError:  # February 29
+        return today.replace(year=today.year + YEARS_AHEAD, day=28)
+
+
+def article(label: str) -> str:
+    """'a' or 'an' for a label: an emergency contact name, a name."""
+    return "an" if label[:1].lower() in "aeiou" else "a"
+
+
 def check_name(name: str, label: str = "name", field_name: str = "name") -> list[Issue]:
     """A name has 1 to 80 characters once trimmed."""
+    if len(name) > 4 * NAME_MAX:  # clean the start only: never scan a huge text
+        return [
+            error(
+                field_name,
+                "name_long",
+                f"A {label} can have up to {NAME_MAX} characters. This one has {len(name)}.",
+            )
+        ]
     length = len(clean_text(name))
     if length < NAME_MIN:
-        return [error(field_name, "name_required", f"Enter a {label}.")]
+        return [error(field_name, "name_required", f"Enter {article(label)} {label}.")]
     if length > NAME_MAX:
         return [
             error(
@@ -121,7 +185,7 @@ def check_email(email: str, ctx: VolunteerContext) -> list[Issue]:
     text = email.strip()
     if not text:
         return []
-    if len(text) > 254 or not _EMAIL.match(text):
+    if len(text) > EMAIL_MAX or not _EMAIL.match(text):
         return [error("email", "email_shape", "Enter an email like name@example.org.")]
     owner = ctx.emails.get(text.lower())
     if owner and owner[0] != ctx.self_id:
@@ -141,6 +205,8 @@ def check_phone(phone: str, label: str = "phone") -> list[Issue]:
     """A phone number is ten digits, with any punctuation."""
     if not phone.strip():
         return []
+    if len(phone) > PHONE_TEXT_MAX:
+        return too_long(label, phone, PHONE_TEXT_MAX, "phone number")
     if len(phone_digits(phone)) != PHONE_DIGITS:
         return [
             error(
@@ -154,6 +220,8 @@ def check_phone(phone: str, label: str = "phone") -> list[Issue]:
 
 def check_birth_date(text: str, ctx: VolunteerContext) -> list[Issue]:
     """The birth date is real, not in the future, and meets the minimum age."""
+    if len(text) > DATE_TEXT_MAX:
+        return too_long("birth_date", text, DATE_TEXT_MAX, "birth date")
     born = parse_date(text)
     if born is None:
         return [
@@ -178,7 +246,7 @@ def check_birth_date(text: str, ctx: VolunteerContext) -> list[Issue]:
             error(
                 "birth_date",
                 "date_old",
-                f"This date makes them {age}. Check the year.",
+                f"This birth date is {age} years ago. Check the year.",
                 Kind.SEMANTIC,
             )
         ]
@@ -198,9 +266,14 @@ def check_certificate(
     draft: CertificateDraft, shift_day: date | None = None, label: str = "certificates"
 ) -> list[Issue]:
     """A certificate has a type, real dates, and an expiry after issue (and after the shift)."""
-    issues: list[Issue] = []
-    if not clean_text(draft.type):
+    issues: list[Issue] = too_long(label, draft.type, SHORT_TEXT_MAX, "certificate type")
+    if not clean_text(draft.type[: SHORT_TEXT_MAX + 1]):
         issues.append(error(label, "cert_type", "Choose the certificate type."))
+    if max(len(draft.issued_on), len(draft.expires_on)) > DATE_TEXT_MAX:
+        return [
+            *issues,
+            error(label, "cert_date", "Enter real certificate dates, such as 2026-11-30."),
+        ]
     issued, expires = parse_date(draft.issued_on), parse_date(draft.expires_on)
     if issued is None or expires is None:
         issues.append(
@@ -229,7 +302,9 @@ def check_certificate(
 
 def check_availability(draft: AvailabilityDraft) -> list[Issue]:
     """A free window needs a weekday and an end time after its start."""
-    start, end = parse_time(draft.start), parse_time(draft.end)
+    too_big = max(len(draft.start), len(draft.end)) > DATE_TEXT_MAX
+    start = None if too_big else parse_time(draft.start)
+    end = None if too_big else parse_time(draft.end)
     if not 0 <= draft.weekday <= 6 or start is None or end is None:
         return [
             error("availability", "avail_shape", "Enter a weekday and real start and end times.")
@@ -250,11 +325,13 @@ def check_goal(text: str) -> list[Issue]:
     """The hours goal is empty or a number from 1 to 1000."""
     if not text.strip():
         return []
+    if len(text) > DATE_TEXT_MAX:
+        return too_long("goal_hours", text, DATE_TEXT_MAX, "goal")
     try:
         value = float(text)
     except ValueError:
         return [error("goal_hours", "goal_shape", "Enter the goal as a number of hours.")]
-    if not 1 <= value <= 1000:
+    if not 1 <= value <= 1000:  # NaN and infinity fall outside as well
         return [error("goal_hours", "goal_range", "The goal must be between 1 and 1000 hours.")]
     return []
 
@@ -264,6 +341,13 @@ def validate_volunteer(
 ) -> tuple[ParsedVolunteer | None, list[Issue]]:
     """Check a whole volunteer form. Returns the parsed volunteer only when no error remains."""
     issues = check_name(draft.name)
+    issues += too_long("area", draft.area, SHORT_TEXT_MAX, "area")
+    issues += too_many("skills", len(draft.skills), "skills")
+    issues += too_many("interests", len(draft.interests), "interests")
+    issues += too_many("certificates", len(draft.certificates), "certificates")
+    issues += too_many("availability", len(draft.availability), "free times")
+    for word in (*draft.skills, *draft.interests):
+        issues += too_long("skills", word, SHORT_TEXT_MAX, "skill or interest")
     issues += check_email(draft.email, ctx)
     issues += check_phone(draft.phone)
     issues += check_birth_date(draft.birth_date, ctx)
@@ -273,7 +357,8 @@ def validate_volunteer(
         else []
     )
     issues += check_phone(draft.emergency_phone, "emergency_phone")
-    if draft.phone.strip() and phone_digits(draft.phone) == phone_digits(draft.emergency_phone):
+    mine = phone_digits(draft.phone[:PHONE_TEXT_MAX])
+    if mine and mine == phone_digits(draft.emergency_phone[:PHONE_TEXT_MAX]):
         issues.append(
             error(
                 "emergency_phone",
@@ -282,9 +367,9 @@ def validate_volunteer(
                 Kind.SEMANTIC,
             )
         )
-    for cert in draft.certificates:
+    for cert in draft.certificates[:LIST_MAX]:
         issues += check_certificate(cert)
-    for window in draft.availability:
+    for window in draft.availability[:LIST_MAX]:
         issues += check_availability(window)
     issues += check_goal(draft.goal_hours)
     born = parse_date(draft.birth_date)

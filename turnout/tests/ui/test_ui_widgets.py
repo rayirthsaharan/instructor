@@ -525,7 +525,7 @@ def test_side_panel_escape_closes_and_signals(qtbot) -> None:  # type: ignore[no
         qtbot.keyClick(panel.close_button, Qt.Key.Key_Escape)
     assert panel.isHidden()
     assert panel.close_button.accessibleName() == "Close panel"
-    assert panel.sizeHint().width() == 316
+    assert panel.sizeHint().width() == 338
 
 
 def test_panel_host_docks_when_wide_and_floats_when_narrow(qtbot) -> None:  # type: ignore[no-untyped-def]
@@ -534,7 +534,7 @@ def test_panel_host_docks_when_wide_and_floats_when_narrow(qtbot) -> None:  # ty
     host.resize(848, 600)
     host.show()
     host.open_panel()
-    assert host.docked and host.content.width() == 848 - 316
+    assert host.docked and host.content.width() == 848 - 338
     assert not host.panel.floating
     host.resize(700, 600)
     assert not host.docked and host.content.width() == 700 and host.panel.floating

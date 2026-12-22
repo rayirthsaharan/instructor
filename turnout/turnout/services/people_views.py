@@ -20,6 +20,7 @@ class PeopleFilter:
     skill: str = ""
     statuses: tuple[VolunteerStatus, ...] = ()
     free_day: int | None = None  # 0 is Monday.
+    needs_check: bool = False  # Only people with a certificate ending soon or who went quiet.
 
 
 @dataclass(frozen=True)

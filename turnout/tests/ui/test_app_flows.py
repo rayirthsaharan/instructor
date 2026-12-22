@@ -131,7 +131,7 @@ def test_reset_sample_returns_to_sign_in_with_a_new_context(app: TurnoutApp) -> 
 def test_replace_context_drops_pages_so_nothing_shows_old_data(app: TurnoutApp) -> None:
     app.ensure_page("people")
     assert "people" in app.shell._pages
-    app.replace_context(AppContext.open_sample(DataPaths(app.paths.home)))
+    app.replace_context(app.ctx.reset_sample())
     assert "people" not in app.shell._pages and "coverage" not in app.shell._pages
 
 
@@ -428,3 +428,16 @@ def test_ask_target_link_opens_the_screen_and_closes_the_overlay(app: TurnoutApp
 def test_ask_when_signed_out_does_nothing(app: TurnoutApp) -> None:
     app.sign_out()
     app._ask.ask("who can drive")  # type: ignore[attr-defined]
+
+
+def test_a_declined_answer_says_so_and_links_the_closest_questions(app: TurnoutApp) -> None:
+    app.shell.open_ask("purple monkey dishwasher")
+    app.shell.ask.submitted.emit("purple monkey dishwasher")
+    results = app.shell.ask._scroll.widget()
+    from turnout.ui.widgets import Label
+
+    labels = {w.text() for w in results.findChildren(Label)}
+    assert "I couldn't answer that" not in labels  # the service headline is shown once
+    headline = results.findChild(Label, "ask_headline")
+    assert headline is not None and headline.property("tone") in (None, "")
+    assert "Closest questions" in labels

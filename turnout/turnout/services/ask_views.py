@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from turnout.services.report_views import ReportSpec
+
 
 @dataclass(frozen=True)
 class Target:
@@ -16,6 +18,7 @@ class Target:
     screen: str
     item_id: int | None = None
     label: str = ""  # "Open this shift in Coverage"
+    report: ReportSpec | None = None  # for screen "reports": the choices to open it with
 
 
 @dataclass(frozen=True)
@@ -40,7 +43,9 @@ class AnswerRow:
 class Answer:
     """What Ask shows.
 
-    When understood is False, headline says so and suggestions has 3 " "questions.
+    When understood is False, headline says what was read and what could not be used, and
+    suggestions has up to 3 questions to try. `notes` holds spelling guesses ("I read 'Danl'
+    as Daniel Okafor."); they also start the headline so they are always seen.
     """
 
     question: str
@@ -51,3 +56,4 @@ class Answer:
     tags: tuple[ReadingTag, ...]
     target: Target | None
     suggestions: tuple[str, ...]
+    notes: tuple[str, ...] = ()

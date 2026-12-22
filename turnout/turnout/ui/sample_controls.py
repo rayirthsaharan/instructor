@@ -26,7 +26,7 @@ class SampleControls(QWidget):
         t = theme.current()
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, t.space(2))
-        column.setSpacing(t.space(2))
+        column.setSpacing(t.space(1))
         self.line = Label("Sample data", "caption", "nav")
         self.line.setContentsMargins(t.space(2.5), 0, 0, 0)
         column.addWidget(self.line)
@@ -46,8 +46,14 @@ class SampleControls(QWidget):
         if t.text_scale >= 1.25:  # the menu is narrow; two lines instead of a clipped one
             self.reset.setText("Reset sample\ndata")
         self.reset.setAccessibleName("Reset sample data")
+        lines = self.reset.text().count("\n") + 1
         self.reset.clicked.connect(on_reset)
-        column.addWidget(self.reset)
+        holder = QWidget()  # the button restyles itself, so the floor is set on its holder
+        inner = QVBoxLayout(holder)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.addWidget(self.reset)
+        holder.setMinimumHeight(lines * t.s(20) + t.space(4))  # two real lines, never squeezed
+        column.addWidget(holder)
 
 
 def _short(day: date) -> str:

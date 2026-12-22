@@ -57,6 +57,17 @@ AGE_BANDS: tuple[tuple[str, int, int], ...] = (
 )
 CSV_FORMULA_PREFIXES = ("=", "+", "-", "@")
 
+# Longest text each kind of field accepts. Text is cut off by these before any pattern runs.
+EMAIL_MAX = 254
+PHONE_TEXT_MAX = 40
+SHORT_TEXT_MAX = 120  # areas, places, skills, causes, certificate types
+NOTE_MAX = 2000  # notes and reasons
+DATE_TEXT_MAX = 40
+PASSWORD_MAX = 256
+LIST_MAX = 60  # skills, interests, certificates or windows on one person
+FIRST_YEAR = 2000  # no shift or hours before this
+YEARS_AHEAD = 2  # no shift more than this far ahead
+
 # Backups.
 BACKUPS_KEPT = 7
 

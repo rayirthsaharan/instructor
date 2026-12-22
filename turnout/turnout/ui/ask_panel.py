@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 from turnout.services.ask_views import Answer, Target
 from turnout.ui import theme
 from turnout.ui.widgets import Button, FlowLayout, Label, PersonRow, RemovableTag
+from turnout.ui.widgets.base import announce
 
 if TYPE_CHECKING:
     from turnout.ui.app import TurnoutApp
@@ -40,6 +41,12 @@ class AskPanel:
         self.answer = answer
         self.app.shell.ask.set_results(self._build(answer))
 
+    def forget(self) -> None:
+        """Drop the last question and answer (at sign-out)."""
+        self._text = ""
+        self._removed = set()
+        self.answer = None
+
     def _remove_tag(self, tag_id: str) -> None:
         self._removed.add(tag_id)
         self.ask(self._text, keep_removed=True)
@@ -69,7 +76,13 @@ class AskPanel:
                     widget.remove_button.hide()
                 flow.addWidget(widget)
             column.addWidget(tags)
-        column.addWidget(Label(answer.headline, "h2", wrap=True))
+        headline = Label(answer.headline, "h2" if answer.understood else "body_strong", wrap=True)
+        headline.setObjectName("ask_headline")
+        column.addWidget(headline)
+        for note in answer.notes:
+            column.addWidget(Label(note, "small", "quiet", wrap=True))
+        holder.setAccessibleName("Answer")
+        announce(holder, f"{answer.headline} {' '.join(answer.notes)}".strip())
         for row in answer.rows:
             column.addWidget(PersonRow(row.title, row.detail, compact=True))
         if answer.target is not None:
@@ -80,7 +93,9 @@ class AskPanel:
         if answer.suggestions:
             column.addWidget(
                 Label(
-                    "You could also ask" if answer.understood else "Did you mean", "small", "quiet"
+                    "You could also ask" if answer.understood else "Closest questions",
+                    "small",
+                    "quiet",
                 )
             )
             for question in answer.suggestions:

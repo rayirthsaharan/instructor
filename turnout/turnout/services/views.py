@@ -116,6 +116,19 @@ class MatchView:
     reasons: tuple[str, ...]
     summary: str
     book_label: str  # "Book Daniel"
+    times_known: bool = True  # False: "Free times not recorded." (listed after known-free people)
+
+
+@dataclass(frozen=True)
+class NotFreeView:
+    """A qualified person whose recorded free times do not fit this shift.
+
+    The screen can offer "Book anyway": book(volunteer_id, role_id, confirm_warnings=True).
+    """
+
+    volunteer_id: int
+    name: str
+    reason: str  # "Free Tuesday 1:00 to 5:00 pm, not 8:00 to 11:00 am."
 
 
 @dataclass(frozen=True)
@@ -141,6 +154,7 @@ class MatchList:
     excluded_headline: str  # "50 people not shown"
     excluded_text: str  # "38 have no driver certificate, 12 aren't free."
     empty_text: str
+    not_free: tuple[NotFreeView, ...] = ()  # the "12 aren't free", by name, for Book anyway
 
 
 @dataclass(frozen=True)

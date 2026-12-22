@@ -107,7 +107,7 @@ def _who_to_ask() -> SidePanel:
     )
     daniel.add_widget(Button("Book Daniel", "primary"), before=10)
     panel.body.addWidget(daniel)
-    panel.body.addWidget(PersonRow("Priya Raman", "New, no shifts yet. Has every skill.", score=85))
+    panel.body.addWidget(PersonRow("Priya Raman", "New, no shifts yet.", score=85))
     panel.body.addWidget(
         PersonRow("Luis Ortega", "Attended 19 of 20. No lifting training.", score=77)
     )

@@ -66,6 +66,8 @@ class ProgramFormScreen(Screen):
         row.addWidget(Button("Cancel", "outline", on_click=self.cancel))
         row.addStretch(1)
         layout.addLayout(row)
+        self.watch_edits()
+        self.bind_enter(self.save_button)
         heading = "Add program"
         if self.program_id is not None:
             program = next(

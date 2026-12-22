@@ -39,7 +39,7 @@ class _PersonClose(QWidget):
         column = QVBoxLayout(self)
         column.setContentsMargins(0, t.space(2), 0, t.space(2))
         column.setSpacing(t.space(2))
-        column.addWidget(Label(f"{row.name}, {row.role_name}", "h2", wrap=True))
+        column.addWidget(Label(f"{row.name}, {row.role_name}", "h2", elide=True))
         self.choice = ChipSelect(CHOICES, exclusive=True)
         self.choice.setAccessibleName(f"What happened for {row.name}")
         self.choice.set_selected([row.status.value])
@@ -84,6 +84,7 @@ class CloseShiftScreen(Screen):
     def __init__(self, app: Any) -> None:
         super().__init__(app)
         self._shift_id: int | None = None
+        self._correct = False
         self.people: list[_PersonClose] = []
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -98,6 +99,10 @@ class CloseShiftScreen(Screen):
         self.column.addLayout(self.rows_box)
         self.empty = EmptyState("No one is booked", "Close the shift when you are ready.")
         self.column.addWidget(self.empty)
+        self.reason_input = TextInput("For example: the sign-in sheet was entered wrongly")
+        self.reason = Field("Reason for the correction", self.reason_input)
+        self.reason.hide()
+        self.column.addWidget(self.reason)
         self.column.addLayout(self.notice_box)
         buttons = QHBoxLayout()
         self.submit = Button("Close shift", "primary")
@@ -114,11 +119,15 @@ class CloseShiftScreen(Screen):
 
     def snapshot(self) -> dict[str, Any]:
         """Stay on the same shift."""
-        return {"shift_id": self._shift_id}
+        return {"shift_id": self._shift_id, "correct": self._correct}
 
     def on_show(self, params: dict[str, Any]) -> None:
         """Load the form with each person's default answer."""
         self._shift_id = params.get("shift_id", self._shift_id)
+        self._correct = bool(params.get("correct", False))
+        self.reason.setVisible(self._correct)
+        self.reason_input.clear()
+        self.submit.setText("Save correction" if self._correct else "Close shift")
         self.clear_notices()
         while self.rows_box.count():
             item = self.rows_box.takeAt(0)
@@ -127,7 +136,9 @@ class CloseShiftScreen(Screen):
                 widget.setParent(None)
                 widget.deleteLater()
         self.people = []
-        form = self.ctx.attendance.close_form(self._shift_id) if self._shift_id else None
+        attendance = self.ctx.attendance
+        loader = attendance.correct_form if self._correct else attendance.close_form
+        form = loader(self._shift_id) if self._shift_id else None
         if form is None:
             self.heading.setText("Close shift")
             self.lead.setText("This shift could not be found.")
@@ -135,17 +146,26 @@ class CloseShiftScreen(Screen):
             self.empty.setVisible(False)
             return
         self.submit.setEnabled(True)
-        self.set_title(f"Close {form.title}")
-        self.heading.setText(f"Close {form.title}")
-        self.lead.setText(
-            f"The shift was {form.shift_hours} hours. People who checked in are marked as "
-            "attended for the whole shift. Change anyone who stayed a different time."
-        )
+        verb = "Correct attendance for" if self._correct else "Close"
+        self.set_title(f"{verb} {form.title}")
+        self.heading.setText(f"{verb} {form.title}")
+        if self._correct:
+            self.lead.setText(
+                f"The shift was {form.shift_hours} hours. Change what was recorded and say why. "
+                "The correction is logged with your reason, and you can undo it."
+            )
+        else:
+            self.lead.setText(
+                f"The shift was {form.shift_hours} hours. People who checked in are marked as "
+                "attended for the whole shift. Change anyone who stayed a different time."
+            )
         self.empty.setVisible(not form.rows)
         for row in form.rows:
             person = _PersonClose(row)
             self.people.append(person)
             self.rows_box.addWidget(person)
+        self.watch_edits()
+        self.bind_enter(self.submit)
 
     def top_actions(self) -> list[QWidget]:
         """The help link."""
@@ -156,13 +176,21 @@ class CloseShiftScreen(Screen):
         return self.people[0].choice if self.people else self
 
     def _fields(self) -> dict[str, Field]:
-        return {f"hours.{p.row.booking_id}": p.hours for p in self.people}
+        fields = {f"hours.{p.row.booking_id}": p.hours for p in self.people}
+        if self._correct:
+            fields["reason"] = self.reason
+        return fields
 
     def _close(self, confirm: bool = False) -> None:
         if self._shift_id is None:
             return
         answers = [p.answer() for p in self.people]
-        result = self.ctx.attendance.close(self._shift_id, answers, confirm)
+        if self._correct:
+            result = self.ctx.attendance.correct(
+                self._shift_id, answers, self.reason_input.text(), confirm
+            )
+        else:
+            result = self.ctx.attendance.close(self._shift_id, answers, confirm)
         if self.show_result(result, self._fields(), lambda: self._close(True)):
             self.go("coverage", shift_id=self._shift_id)
 

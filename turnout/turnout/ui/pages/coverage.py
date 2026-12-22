@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 from typing import Any
 
@@ -10,10 +11,10 @@ from PySide6.QtGui import QGuiApplication, QResizeEvent
 from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
 from turnout.domain.formatting import format_date_long
-from turnout.services.views import MatchView, RosterEntry, ShiftCard
+from turnout.services.views import MatchView, NotFreeView, RosterEntry, ShiftCard
 from turnout.ui import theme
 from turnout.ui.pages.base import Screen
-from turnout.ui.pages.coverage_parts import MatchCard, RosterRow, fill_view
+from turnout.ui.pages.coverage_parts import MatchCard, NotFreeList, RosterRow, fill_view
 from turnout.ui.widgets import (
     Button,
     ChipSelect,
@@ -26,6 +27,14 @@ from turnout.ui.widgets import (
 )
 
 CLOSED_WORDS = ("Closed", "Cancelled")
+
+
+TIMES = re.compile(r", \d{1,2}:\d{2} [ap]m to \d{1,2}:\d{2} [ap]m")
+
+
+def short_subtitle(text: str) -> str:
+    """Drop the clock times (the shift row already shows them) so the subtitle is one line."""
+    return TIMES.sub("", text)
 
 
 def week_start_of(day: date) -> date:
@@ -140,6 +149,9 @@ class CoverageScreen(Screen):
         self._load()
 
     # ----- the list
+    _widest_time = ""
+    _widest_role = ""
+
     def _load(self) -> None:
         cover = self.ctx.shifts.week_coverage(self._week)
         self._week = cover.week_start
@@ -155,6 +167,10 @@ class CoverageScreen(Screen):
             self._shift_id = None
             self.host.close_panel()
             return
+        self._widest_time = max((c.time_label for c in cover.shifts), key=len)
+        self._widest_role = max(
+            (r.name for c in cover.shifts for r in c.roles), key=len, default=""
+        )
         for card in cover.shifts:
             row = self._make_row(card)
             self.rows[card.shift_id] = row
@@ -208,6 +224,8 @@ class CoverageScreen(Screen):
             card.place,
             roles,
             status,
+            widest_time=self._widest_time,
+            widest_role=self._widest_role,
         )
         row.selected.connect(lambda sid=card.shift_id: self._select(sid))
         return row
@@ -272,7 +290,7 @@ class CoverageScreen(Screen):
                 self._role_id = open_roles[0].role_id
             listing = self.ctx.matching.who_to_ask(self._role_id)
             if listing is not None:
-                self.panel.set_title(listing.title, listing.subtitle)
+                self.panel.set_title(listing.title, short_subtitle(listing.subtitle))
                 fill: QWidget | None = self._fill_button(card)
                 if len(open_roles) > 1:
                     chips = ChipSelect(
@@ -301,6 +319,8 @@ class CoverageScreen(Screen):
                 if listing.excluded_total:
                     add(Label(listing.excluded_headline, "small_strong"))
                     add(Label(listing.excluded_text, "small", wrap=True))
+                if listing.not_free:
+                    add(NotFreeList(listing.not_free, self._book))
         else:
             word = "Covered" if is_open else card.status_label
             self.panel.set_title(card.title, f"{card.date_label}. {card.time_label}. {word}.")
@@ -337,10 +357,17 @@ class CoverageScreen(Screen):
             button = Button("Open check-in", "outline")
             button.clicked.connect(lambda: self._open_check_in(card))
             add(button)
-        if detail.can_close:
+        if detail.can_close and card.starts_at <= self.ctx.clock.now():  # not before it starts
             button = Button("Close shift", "primary" if card.needs_closing else "outline")
             button.clicked.connect(lambda: self.go("close_shift", shift_id=card.shift_id))
             add(button)
+        if card.status_label == "Closed":
+            fix = Button("Correct attendance", "outline")
+            fix.setAccessibleName(f"Correct attendance for {card.title}")
+            fix.clicked.connect(
+                lambda: self.go("close_shift", shift_id=card.shift_id, correct=True)
+            )
+            add(fix)
         if is_open:
             edit = Button("Edit this shift", "link")
             edit.clicked.connect(lambda: self.go("shift_form", shift_id=card.shift_id))
@@ -351,7 +378,7 @@ class CoverageScreen(Screen):
             add(cancel)
 
     # ----- actions
-    def _book(self, match: MatchView, confirm: bool = False) -> None:
+    def _book(self, match: MatchView | NotFreeView, confirm: bool = False) -> None:
         if self._role_id is None:
             return
         role_id = self._role_id
@@ -401,6 +428,7 @@ class CoverageScreen(Screen):
         clipboard = QGuiApplication.clipboard()
         if clipboard is not None:
             clipboard.setText(text)
+            self.app.note_copied()
         first = name.split(" ")[0]
         self.say("success", f"Copied the message for {first}. Paste it into an email or a text.")
 

@@ -5,17 +5,19 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-from turnout.storage.database import SCHEMA_VERSION
+from turnout.storage.database import SCHEMA_FILE, SCHEMA_VERSION
+from turnout.storage.private import private_file, private_folder
 
 
 def copy_database(source: sqlite3.Connection, destination: Path) -> None:
     """Copy with SQLite's backup API, which is safe while the file is in use."""
-    destination.parent.mkdir(parents=True, exist_ok=True)
+    private_folder(destination.parent)
     target = sqlite3.connect(str(destination))
     try:
         source.backup(target)
     finally:
         target.close()
+    private_file(destination)
 
 
 def check_backup(path: Path) -> str | None:
@@ -32,14 +34,31 @@ def check_backup(path: Path) -> str | None:
         version = int(conn.execute("PRAGMA user_version").fetchone()[0])
         if version != SCHEMA_VERSION:
             return f"That file is from a different version of Turnout (version {version})."
-        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if not {"volunteer", "shift", "booking"} <= tables:
-            return "That file is not a Turnout database."
+        if _shape(conn) != _real_shape():
+            return "That file is not a Turnout database, or its structure has been changed."
     except sqlite3.Error:
         return "That file is not a Turnout database."
     finally:
         conn.close()
     return None
+
+
+def _shape(conn: sqlite3.Connection) -> set[tuple[str, str, str, str]]:
+    """Every table, index, trigger and view: kind, name, table and normalized SQL."""
+    rows = conn.execute(
+        "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
+    )
+    return {(t, n, tbl, " ".join((sql or "").split())) for t, n, tbl, sql in rows}
+
+
+def _real_shape() -> set[tuple[str, str, str, str]]:
+    """What a correct Turnout database looks like, made from the schema in a scratch copy."""
+    scratch = sqlite3.connect(":memory:")
+    try:
+        scratch.executescript(SCHEMA_FILE.read_text(encoding="utf-8"))
+        return _shape(scratch)
+    finally:
+        scratch.close()
 
 
 def list_backups(folder: Path) -> list[Path]:

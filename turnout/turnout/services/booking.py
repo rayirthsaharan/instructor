@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from turnout.domain.eligibility import BookingContext, check_booking
+from turnout.domain.formatting import format_date
 from turnout.domain.issues import Issue, error
 from turnout.domain.models import LIVE_BOOKING, Booking, BookingStatus, Shift, ShiftRole
 from turnout.services.cards import message_reminder, message_to_ask
@@ -51,8 +52,16 @@ class BookingService:
             return (error("volunteer", "not_found", "That person or place no longer exists."),)
         return tuple(check_booking(person, found[0]))
 
-    def book(self, volunteer_id: int, role_id: int, confirm_warnings: bool = False) -> Result[int]:
+    def book(
+        self,
+        volunteer_id: int,
+        role_id: int,
+        confirm_warnings: bool = False,
+        for_self: bool = False,
+    ) -> Result[int]:
         """Book a person into a place. Errors block; warnings need confirm_warnings=True.
+
+        for_self=True is a volunteer booking themselves: the message says "You're booked".
 
         The checks run again inside the write transaction, so two clicks cannot take the same place.
         """
@@ -68,15 +77,20 @@ class BookingService:
         def undo() -> None:
             self.env.bookings.restore(previous, booking_id, "Booking undone")
 
-        return saved(
-            booking_id, f"Booked {name}.", Undo(f"Undo booking {name}", undo), tuple(issues)
-        )
+        if for_self:
+            role = self.env.shifts.role(role_id)
+            shift = self.env.shifts.get(role.shift_id) if role else None
+            where = f" for {shift.title} on {format_date(shift.starts_at)}" if shift else ""
+            message, label = f"You're booked{where}.", "Undo sign-up"
+        else:
+            message, label = f"Booked {name}.", f"Undo booking {name}"
+        return saved(booking_id, message, Undo(label, undo), tuple(issues))
 
     def _existing(self, volunteer_id: int, role_id: int) -> Booking | None:
         """An earlier (cancelled) booking for the same person and role, if any."""
         return self.env.bookings.find(role_id, volunteer_id)
 
-    def remove(self, booking_id: int) -> Result[None]:
+    def remove(self, booking_id: int, for_self: bool = False) -> Result[None]:
         """Take someone off a shift (the record stays, marked cancelled). Undo puts them back."""
         row = self.env.bookings.get(booking_id)
         if row is None or row.booking.status not in LIVE_BOOKING:
@@ -98,6 +112,12 @@ class BookingService:
             self.env.bookings.restore(before, booking_id, "Removal undone")
 
         name = row.volunteer_name.split(" ")[0]
+        if for_self:
+            return saved(
+                None,
+                f"You're no longer booked for {row.shift.title}.",
+                Undo("Undo cancelling", undo),
+            )
         return saved(None, f"Removed {name}.", Undo(f"Undo removing {name}", undo))
 
     def ask_message(self, volunteer_id: int, role_id: int) -> str:

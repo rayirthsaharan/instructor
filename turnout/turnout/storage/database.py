@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 SCHEMA_VERSION = 1
-_SCHEMA_FILE = Path(__file__).with_name("schema.sql")
+SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 SqlValue = str | int | float | None
 
 
@@ -53,7 +53,7 @@ class Database:
             raise SchemaError(
                 f"This file has database version {version}; Turnout needs {SCHEMA_VERSION}."
             )
-        self.conn.executescript(_SCHEMA_FILE.read_text(encoding="utf-8"))
+        self.conn.executescript(SCHEMA_FILE.read_text(encoding="utf-8"))
         self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     @contextmanager

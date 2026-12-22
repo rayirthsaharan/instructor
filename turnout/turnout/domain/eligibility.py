@@ -60,6 +60,16 @@ def exclusion_label(reason: Exclusion, count: int, role: ShiftRole) -> str:
     return f"{count} {verb} booked elsewhere"
 
 
+def times_unknown(volunteer: Volunteer) -> bool:
+    """True when no free times are recorded: that means unknown, never "not free"."""
+    return not volunteer.availability
+
+
+def free_then(volunteer: Volunteer, shift: Shift) -> bool:
+    """True when a recorded free time covers the whole shift."""
+    return any(w.covers(shift.starts_at, shift.ends_at) for w in volunteer.availability)
+
+
 def first_exclusion(
     volunteer: Volunteer,
     role: ShiftRole,
@@ -79,9 +89,7 @@ def first_exclusion(
         elif reason is Exclusion.TOO_YOUNG:
             failed = volunteer.age_on(day) < role.min_age
         elif reason is Exclusion.NOT_FREE:
-            failed = not any(
-                window.covers(shift.starts_at, shift.ends_at) for window in volunteer.availability
-            )
+            failed = not times_unknown(volunteer) and not free_then(volunteer, shift)
         else:
             failed = busy
         if failed:
@@ -155,7 +163,15 @@ def check_booking(volunteer: Volunteer, ctx: BookingContext) -> list[Issue]:
                     Kind.SEMANTIC,
                 )
             )
-    if not any(w.covers(shift.starts_at, shift.ends_at) for w in volunteer.availability):
+    if times_unknown(volunteer):
+        issues.append(
+            warning(
+                "volunteer",
+                "times_unknown",
+                f"{name}'s free times are not recorded. Book anyway?",
+            )
+        )
+    elif not free_then(volunteer, shift):
         issues.append(
             warning(
                 "volunteer",

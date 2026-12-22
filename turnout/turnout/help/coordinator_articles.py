@@ -38,8 +38,9 @@ COORDINATOR_ARTICLES: tuple[Article, ...] = (
         "Coordinators sign in with a password. Volunteers sign in with their name and a "
         "4-digit PIN.",
         (
-            Step("Choose Coordinator sign-in or type your name on the sign-in screen."),
-            Step("Type your password or PIN. Five wrong tries pause sign-in for 30 seconds."),
+            Step("Choose Coordinator or Volunteer, then type your full name."),
+            Step("Type your password or PIN, then choose Sign in."),
+            Step("Five wrong tries pause sign-in for 30 seconds."),
             Step("To leave, choose your name at the bottom of the menu, then Sign out."),
         ),
         ("In the sample data the coordinator is Rosa Delgado and a volunteer is Maya Chen.",),
@@ -67,7 +68,7 @@ COORDINATOR_ARTICLES: tuple[Article, ...] = (
         "Who to ask lists the people who can do a place, best first, with the reasons.",
         (
             Step("Choose a shift on Coverage.", "coverage"),
-            Step("Choose Who to ask beside the open place."),
+            Step("Who to ask opens beside the list, with the people who can do an open place."),
             Step("Read the reasons under each name. The score is out of 100."),
             Step("Choose Book, followed by the name. Choose Undo if you change your mind."),
         ),
@@ -142,6 +143,23 @@ COORDINATOR_ARTICLES: tuple[Article, ...] = (
         "coverage",
     ),
     Article(
+        "correct_shift",
+        "Correct a closed shift",
+        COORDINATOR,
+        "If hours or attendance were recorded wrongly, a closed shift can be corrected. "
+        "A reason is required and the change is logged.",
+        (
+            Step("Choose the closed shift on Coverage.", "coverage"),
+            Step("Choose Correct attendance."),
+            Step("Change who attended, or the hours, in quarter hours."),
+            Step("Type the reason for the correction."),
+            Step("Choose Save correction. Undo is offered."),
+        ),
+        ("Reports and service records use the corrected hours.",),
+        "correct correction fix wrong mistake hours attendance closed shift change edit",
+        "coverage",
+    ),
+    Article(
         "people",
         "Find and read about a person",
         COORDINATOR,
@@ -178,11 +196,29 @@ COORDINATOR_ARTICLES: tuple[Article, ...] = (
         "The applicant board has three columns: applied, screening and ready to start.",
         (
             Step("Open People and choose Applicants.", "people"),
-            Step("Complete each step: application, interview, orientation and background check."),
-            Step("When all four steps are done, move them to active."),
+            Step(
+                "Tick each step when done: application, interview, orientation, background check."
+            ),
+            Step("Choose Move to screening when the person is ready for it."),
+            Step("When all four steps are ticked, choose Make (name) active."),
         ),
         ("Someone becomes active only when every required step is complete.",),
         "applicant applicants recruit recruiting pipeline interview orientation background",
+        "people",
+    ),
+    Article(
+        "free_times",
+        "Add free times for a person",
+        COORDINATOR,
+        "Free times help Turnout find people who can come. Add them on a person's profile.",
+        (
+            Step("Open People and choose the person, then Edit profile.", "people"),
+            Step("Under When they are free, choose Add a free time."),
+            Step("Pick the day and the From and To times."),
+            Step("Choose Remove beside a row to delete it, then save the profile."),
+        ),
+        ("Booking someone outside their free times is allowed after a warning.",),
+        "free times availability weekly day schedule when free not free",
         "people",
     ),
     Article(

@@ -22,14 +22,16 @@ from PySide6.QtWidgets import (
 )
 
 from turnout.ui import theme
+from turnout.ui.shell_page import Page
 from turnout.ui.shell_parts import AskField, AskOverlay, IdentityBlock, NavButton
-from turnout.ui.widgets.buttons import Button
 from turnout.ui.widgets.text import Label
 from turnout.ui.widgets.undo import UndoBar
 
 MIN_WIDTH, MIN_HEIGHT = 1024, 680
 HISTORY_LIMIT = 50
 APP_NAME = "Turnout"
+
+__all__ = ["APP_NAME", "HISTORY_LIMIT", "MIN_HEIGHT", "MIN_WIDTH", "MenuItem", "Page", "Shell"]
 
 
 @dataclass(frozen=True)
@@ -38,67 +40,6 @@ class MenuItem:
 
     key: str
     label: str
-
-
-class Page(QWidget):
-    """Base class for every screen.
-
-    Override ``on_show`` to load data each time the page appears. ``title`` names the
-    page in the window title and to screen readers; ``help_topic`` is the article F1 and
-    "How this works" open; ``top_actions`` returns the buttons for the top bar.
-    """
-
-    title = ""
-    help_topic = ""
-    menu_key: str | None = None  # highlight another menu item, e.g. New shift lives under Programs
-    show_chrome = True  # False hides the menu and Ask (the check-in screen)
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.shell: Shell | None = None
-        self.key = ""
-        self._last_params: dict[str, Any] = {}
-        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-
-    def on_show(self, params: dict[str, Any]) -> None:
-        """Called every time the page is shown, with the parameters given to ``go``."""
-
-    def on_hide(self) -> None:
-        """Called when another page replaces this one."""
-
-    def top_actions(self) -> list[QWidget]:
-        """Buttons for the top bar, left to right. Called each time the page is shown."""
-        return []
-
-    def snapshot(self) -> dict[str, Any]:
-        """Parameters that bring this page back the way it was (selection, filters).
-
-        Back passes them to ``on_show``. The default is the parameters it was shown with.
-        """
-        return dict(self._last_params)
-
-    def focus_target(self) -> QWidget:
-        """The widget that gets keyboard focus when the page opens (default: the page)."""
-        return self
-
-    def set_title(self, title: str) -> None:
-        """Change the title, for example to a shift's name."""
-        self.title = title
-        if self.shell is not None and self.shell.current_page() is self:
-            self.shell.refresh_title()
-
-    def go(self, key: str, **params: Any) -> None:
-        """Open another page."""
-        if self.shell is not None:
-            self.shell.go(key, **params)
-
-    def how_this_works_button(self) -> Button:
-        """A link button that opens this screen's help article."""
-        button = Button("How this works", "link")
-        button.clicked.connect(
-            lambda: self.shell.show_help(self.help_topic) if self.shell else None
-        )
-        return button
 
 
 class _NavPanel(QWidget):
@@ -148,6 +89,7 @@ class Shell(QMainWindow):
         self._current: str | None = None
         self._action_widgets: list[QWidget] = []
         self._build()
+        self.guard: Callable[[str], str | None] | None = None
         self._shortcuts: list[QShortcut] = []
         self._number_shortcuts: list[QShortcut] = []
         self._add_shortcut("Ctrl+K", self.open_ask)
@@ -211,7 +153,10 @@ class Shell(QMainWindow):
         self._shortcuts.append(shortcut)
 
     def _apply_metrics(self) -> None:
-        self._nav.setFixedWidth(theme.current().nav_w)
+        t = theme.current()
+        self._nav.setFixedWidth(t.nav_w)
+        # at large text the menu is taller than a 680 px window, so the gaps go first
+        self._nav_items.setSpacing(0 if t.text_scale > 1.25 else t.space(1))
         self._place_undo()
 
     # ----- configuration
@@ -322,10 +267,36 @@ class Shell(QMainWindow):
         """True when Back has somewhere to go."""
         return bool(self._history)
 
+    def refused(self, key: str) -> bool:
+        """True (after saying why) when ``guard`` does not allow opening ``key``.
+
+        Every way of moving between screens ends in ``go`` or ``back``, so this is the one
+        place that enforces who may open what.
+        """
+        reason = self.guard(key) if self.guard is not None else None
+        if reason is None:
+            return False
+        self.undo_bar.tell(reason)
+        self._place_undo()
+        return True
+
+    def reset_overlays(self) -> None:
+        """Hide the undo bar and the Ask panel and forget their contents (at sign-out)."""
+        self.undo_bar.clear()
+        self.ask.close_overlay()
+        self.ask.input.clear()
+        self.ask.set_results(None)
+
     def go(self, key: str, **params: Any) -> None:
         """Show page ``key`` and call its ``on_show(params)``. The old page joins Back history."""
         if key not in self._pages:
             raise KeyError(f"No page is registered as {key!r}")
+        if self.refused(key):
+            return
+        old = self.current_page()
+        if old is not None and old.dirty and not (old.key == key and old._last_params == params):
+            old.ask_leave(lambda: self._leave_then(lambda: self.go(key, **params)))
+            return
         old = self.current_page()
         if old is not None and self._current is not None:
             if old.key == key and old._last_params == params:
@@ -341,8 +312,20 @@ class Shell(QMainWindow):
             return  # the check-in screen has no Back; leaving needs the coordinator password
         if not self._history:
             return
-        key, params = self._history.pop()
+        key, params = self._history[-1]
+        if self.refused(key):
+            return
+        if page is not None and page.dirty:
+            page.ask_leave(lambda: self._leave_then(self.back))
+            return
+        self._history.pop()
         self._show(key, params)
+
+    def _leave_then(self, move: Callable[[], None]) -> None:
+        page = self.current_page()
+        if page is not None:
+            page.dirty = False
+        move()
 
     def clear_history(self) -> None:
         """Forget Back history (after signing out, for example)."""
@@ -358,6 +341,7 @@ class Shell(QMainWindow):
         self._current = key
         self._stack.setCurrentWidget(page)
         page.on_show(dict(params))
+        page.dirty = False
         self._set_chrome(page)
         self._sync_menu()
         self._set_actions(page.top_actions())

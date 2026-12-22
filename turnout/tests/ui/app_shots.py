@@ -110,13 +110,21 @@ def shot_kiosk(app: TurnoutApp, save: Saver, suffix: str) -> None:
     for entry in roster.entries:
         if entry.name in ("Ana Flores", "Ben Whitaker", "Isaac Cole", "Jordan Reyes", "Omar Aziz"):
             ctx.attendance.check_in(entry.booking_id)
+    page = app.shell.current_page()
+    if page is not None:
+        page.dirty = False  # the new-shift shot typed into the form
     app.shell.go("check_in", shift_id=shift.shift_id)
     pump()
     save(app.shell, f"app-check-in{suffix}")
     ctx.move_sample_day(SATURDAY, time(11, 30))
+    app.leave_kiosk()  # a coordinator has entered the password
     app.shell.go("close_shift", shift_id=shift.shift_id)
     page = app.shell.current_page()
-    assert isinstance(page, CloseShiftScreen)
+    assert isinstance(page, CloseShiftScreen), (
+        app.shell.current_key,
+        app.shell.undo_bar.message_label.text(),
+        app.shell.undo_bar.isVisible(),
+    )
     pump()
     save(app.shell, f"app-close-shift{suffix}")
 
@@ -126,8 +134,15 @@ def shot_start_sign_in(app: TurnoutApp, save: Saver, suffix: str) -> None:
     app.sign_out()
     pump()
     save(app.shell, f"app-sign-in{suffix}")
+    look = theme.current()
     with tempfile.TemporaryDirectory() as folder:
         fresh = TurnoutApp(AppContext.open_real(DataPaths(Path(folder))), DataPaths(Path(folder)))
+        # a new database starts at 100%; give it the look this run is shooting
+        fresh.ctx.settings.update(
+            text_size=round(look.text_scale * 100),
+            theme="high_contrast" if look.high_contrast else "standard",
+        )
+        fresh.apply_appearance()
         fresh.shell.resize(1024, 680)
         fresh.shell.show()
         fresh.shell.go("start")
@@ -144,6 +159,11 @@ def shot_ask(app: TurnoutApp, save: Saver, suffix: str) -> None:
     app.shell.ask.submitted.emit("Who can drive on Saturday morning?")
     pump()
     save(app.shell, f"app-ask{suffix}")
+    question = "purple monkey dishwasher"
+    app.shell.ask.input.setText(question)
+    app.shell.ask.submitted.emit(question)
+    pump()
+    save(app.shell, f"app-ask-declined{suffix}")
     app.shell.ask.close_overlay()
 
 

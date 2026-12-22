@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QFocusEvent, QKeyEvent, QMouseEvent, QPainter, QPaintEvent
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
-from turnout.services.views import FillDraft, MatchView, RosterEntry
+from turnout.services.views import FillDraft, MatchView, NotFreeView, RosterEntry
 from turnout.ui import theme
 from turnout.ui.widgets import Button, FlowLayout, Label, PersonRow, ScoreBars
 from turnout.ui.widgets.base import paint_focus_ring, shows_ring
@@ -53,12 +53,14 @@ class MatchCard(QWidget):
         column.setContentsMargins(0, t.space(2.5), 0, t.space(2.5))
         column.setSpacing(t.space(1))
         head = QHBoxLayout()
-        self.name_label = Label(match.name, "h2")
+        self.name_label = Label(match.name, "h2", elide=True)
         head.addWidget(self.name_label, 1)
         head.addWidget(Label(str(match.score), "score"))
         column.addLayout(head)
         self.summary = Label("", "small", wrap=True)
         column.addWidget(self.summary)
+        if not match.times_known and "not recorded" not in match.summary:
+            column.addWidget(Label("Free times not recorded.", "small", "quiet", wrap=True))
         self.detail = QWidget()
         self.detail.setCursor(Qt.CursorShape.ArrowCursor)
         inner = QVBoxLayout(self.detail)
@@ -122,6 +124,48 @@ class MatchCard(QWidget):
         painter.end()
 
 
+class NotFreeList(QWidget):
+    """A quiet "N people aren't free" link that opens the names, each with Book anyway."""
+
+    def __init__(
+        self, people: Sequence[NotFreeView], on_book: Callable[[NotFreeView], None]
+    ) -> None:
+        super().__init__()
+        t = theme.current()
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(t.space(1))
+        count = len(people)
+        word = "person isn't" if count == 1 else "people aren't"
+        self.toggle = Button(f"{count} {word} free. Show who", "link")
+        self.toggle.setAccessibleName(f"Show the {count} qualified {word} free for this shift")
+        column.addWidget(self.toggle, 0, Qt.AlignmentFlag.AlignLeft)
+        self.body = QWidget()
+        inner = QVBoxLayout(self.body)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(t.space(2))
+        self.buttons: list[Button] = []
+        for person in people:
+            inner.addWidget(Label(person.name, "body_strong", elide=True))
+            inner.addWidget(Label(person.reason, "small", "quiet", wrap=True))
+            book = Button("Book anyway", "link")
+            book.setAccessibleName(f"Book {person.name} anyway")
+            book.clicked.connect(lambda _c=False, p=person: on_book(p))
+            self.buttons.append(book)
+            inner.addWidget(button_row(book))
+        self.body.hide()
+        column.addWidget(self.body)
+        self.toggle.clicked.connect(self._flip)
+
+    def _flip(self) -> None:
+        self.body.setVisible(self.body.isHidden())
+        self.toggle.setText(
+            self.toggle.text().replace("Show who", "Hide")
+            if not self.body.isHidden()
+            else self.toggle.text().replace("Hide", "Show who")
+        )
+
+
 class RosterRow(QWidget):
     """A booked person on one line, with Copy reminder and Remove as quiet links under it."""
 
@@ -139,7 +183,7 @@ class RosterRow(QWidget):
         column.setSpacing(t.space(1))
         head = QHBoxLayout()
         head.setSpacing(t.space(2))
-        head.addWidget(Label(entry.name, "body_strong"))
+        head.addWidget(Label(entry.name, "body_strong", elide=True))
         head.addWidget(Label(f"{entry.role_name}. {entry.status_label}.", "small", "quiet"), 1)
         column.addLayout(head)
         self.remove_button: Button | None = None

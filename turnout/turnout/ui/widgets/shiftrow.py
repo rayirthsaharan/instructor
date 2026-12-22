@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QFocusEvent, QKeyEvent, QMouseEvent, QPainter, QPaintEvent
+from PySide6.QtGui import QFocusEvent, QFontMetrics, QKeyEvent, QMouseEvent, QPainter, QPaintEvent
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from turnout.ui import theme
@@ -32,9 +32,14 @@ class ShiftRow(QWidget):
         roles: Sequence[tuple[str, int, int]],
         status: str = "",
         parent: QWidget | None = None,
+        *,
+        widest_time: str = "",
+        widest_role: str = "",
     ) -> None:
         super().__init__(parent)
         t = theme.current()
+        self._widest_time = widest_time or time_range
+        self._widest_role = widest_role or max((r[0] for r in roles), key=len, default="")
         self._is_selected = False
         self._ring = False
         self.strips: list[PlaceStrip] = []
@@ -42,8 +47,8 @@ class ShiftRow(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         grid = QGridLayout(self)
-        grid.setContentsMargins(t.space(5), t.space(2.25), t.space(5), t.space(2.25))
-        grid.setHorizontalSpacing(t.space(3))
+        grid.setContentsMargins(t.space(4), t.space(2.25), t.space(4), t.space(2.25))
+        grid.setHorizontalSpacing(t.space(2.5))
         grid.setVerticalSpacing(0)
         when = QVBoxLayout()
         when.setSpacing(0)
@@ -87,9 +92,12 @@ class ShiftRow(QWidget):
     def _apply_metrics(self) -> None:
         """Column widths grow with the text size, so labels never clip when it changes."""
         t = theme.current()
-        self._when.setFixedWidth(t.s(112))
+        small = QFontMetrics(t.font("small"))
+        when = small.horizontalAdvance(self._widest_time) + t.s(6)
+        self._when.setFixedWidth(max(t.s(112), when))  # the widest time text sets the column
+        role = small.horizontalAdvance(self._widest_role) + t.s(6)
         for label in self._role_labels:
-            label.setFixedWidth(t.s(62))
+            label.setFixedWidth(max(t.s(62), role))
 
     @property
     def is_selected(self) -> bool:

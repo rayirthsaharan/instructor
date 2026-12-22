@@ -34,7 +34,7 @@ Read in this order. Each step needs only the ones before it.
 5. `domain/matching.py`: reliability, rest days, `score_person`, `rank_people`.
 6. `domain/kuhn.py`: Fill this shift. About 40 lines.
 7. `domain/metrics.py`, `domain/report_math.py`: at-risk and report totals.
-8. `domain/questions.py` and `question_intents.py`: how Ask reads a sentence.
+8. `domain/questions.py`, `question_names.py` and `question_intents.py`: how Ask reads a sentence.
 9. `storage/schema.sql`: the tables. Then `storage/database.py` (transactions) and
    `storage/bookings.py` (one repository, as a sample of the others).
 10. `services/results.py` (`Result`, `Undo`), then `services/booking.py`, `matching.py`,
@@ -145,21 +145,47 @@ filled places, and `tests/test_kuhn.py` checks that against trying every combina
 
 ### How Ask reads a question
 
-No AI model. `read_question` in `domain/questions.py` does five things:
+No AI model. The one rule: **every meaningful word must be used, or Ask does not answer.**
+`read_question` in `domain/questions.py` marks each word as it uses it. Steps 1 to 7 find
+things (`domain/question_names.py`); steps 8 and 9 decide.
 
-1. **Split into words** (`tokenize`) and shorten each (`stem`): "drive, drives, driver, driving" all
-   become "driv".
-2. **Find names it knows**: shifts, people, programs, certificates, skills, tolerating small
-   spelling mistakes (`difflib`). "Driver certificate" matches the stem "driv".
-3. **Find a time** (`parse_when`): "Saturday morning" becomes April 17 and the morning hours.
-4. **Score each intent** (`_score`). Each intent has weighted words and things it needs. For "Who
-   can drive on Saturday morning?": "who" 1 + "can" 1 + 3 for the certificate found = 5.
-   Anything under 4 is not understood. The best score wins.
-5. If nothing reaches 4, Ask says so and offers the three example questions that look most like
-   what was typed (`closest_questions`).
+1. **Split into words** (`split_words`). "can't" is spelled out as "cannot" so a "not" is never
+   missed, and "Maya's" is remembered as a possessive. `stem` shortens words: "drive, drives,
+   driver, driving" all become "driv".
+2. **Roles and whole names** (`find_roles`, `find_phrases`): a role typed exactly ("tutors"),
+   then shift titles, programs, certificates, skills, areas and full names, longest first, so
+   "Math tutoring" is a skill before "Tutoring" can be a program.
+3. **The time** (`question_time.find_time`): "Saturday morning" becomes April 17, mornings;
+   "Saturday or Sunday" becomes those two days; "last quarter" is January to March.
+   "February 30", "13/45" or two different times become a *problem*, never a silent guess
+   (except "compare March with February", which needs two).
+4. **One skill or certificate word**: "drive" finds Driver certificate.
+5. **First or last names.** An ordinary word (see `COMMON_WORDS` in `question_words.py`) is a name
+   only where a name fits: after "for", "did", "does" ... or with 's ("Grace's hours").
+6. **Spelling guesses for names** only for an unknown word where a name fits ("hours for Danl"),
+   and Ask says so in a note: "I read 'Danl' as Daniel Okafor." If two people fit, Ask asks which.
+7. **Ages, numbers and "not"**: "under 18", "how many are 16", "until 40". Each "not" turns
+   around the next condition after it (`scope_negations`): in "who can drive but doesn't speak
+   Spanish" only Spanish is turned around.
+8. **Choose the kind of question.** An order ("book Daniel", "delete Daniel") or a how-to
+   ("how do I ...") is recognized first. Otherwise each intent is scored (`_score`). Points:
+   the intent's words, 3 for each thing it needs, 2 for each thing it can also use, 1 for a
+   time. For "Who can drive on Saturday morning?": "who" 1 + "can" 1 + 3 for the certificate
+   + 1 for the time = 6. An intent needs 4 points. Then the one that explains the most wins:
+   3 off for each thing it cannot use, 1 off for each word it leaves unexplained. Some
+   intents insist on a word (`must_have`) or refuse one (`must_not`): "expired" is not
+   "expiring", and "showed up" is not "didn't show up". A name or time alone ("Saturday",
+   "Park cleanup", "Daniel") is a lookup of that thing (`_lookup`).
+9. **Account for every word** (`_account`). Each word left over must be one of the winning
+   intent's words or a filler word (`STOP_WORDS`). Anything else, or a "not" the intent cannot
+   turn around, makes the reading not `understood`. Ask then says "I can't answer that one
+   yet.", what it read, which words it does not know at all, and offers up to three questions
+   built from what it recognized, each checked to be answerable (`services/ask_replies.py`).
 
-The chips under an answer ("Driver certificate", "Saturday, morning") are the reading. Removing
-one calls `read_question` again with that tag in `removed`.
+The chips under an answer ("Driver certificate", "Sat, April 17") are the reading. Removing
+one calls `read_question` again with that tag in `removed`. `tests/test_ask_reading_table.py`
+lists over 170 questions with the exact reading expected, including over 40 that must be
+declined; `tests/test_ask_everyday.py` checks everyday phrasings against the raw sample data.
 
 ### At-risk volunteers
 
@@ -219,8 +245,10 @@ Cover the answers and say them aloud.
     closed for people marked attended. A booking, a check-in or a plan never counts as hours.
 12. **Why does a report count a person once in the total but in every group row?** A person who served
     in two programs appears in both rows, but is one person in the total. Footnotes say so.
-13. **How does Ask decide it does not understand?** The best intent scored under 4. It then shows
-    the three closest example questions instead of guessing.
+13. **How does Ask decide it does not understand?** No intent reached 4 points, or a word was left
+    over, or a date was impossible, or a "not" could not be used. It then says "I can't answer
+    that one yet.", shows what it read, names only the words it does not know at all, and offers
+    up to three questions built from what it recognized, each checked to be answerable.
 14. **How is a password stored?** Salted scrypt (`domain/security.py`); the compare uses
     `hmac.compare_digest`. The file never holds the password. Five wrong tries pause that name for
     30 seconds.
@@ -244,11 +272,12 @@ the change back.
    `pytest tests/test_matching.py -k reliability`. A new volunteer would start at 3/5, not 80%.
 4. **Change the at-risk floor.** Set `AT_RISK_MIN_GAP_DAYS = 14`. Run
    `pytest tests/test_report_math.py -k at_risk`. The weekly-volunteer example expects 21.
-5. **Teach Ask a new word.** In `domain/question_intents.py`, add `("roster", 2)` to the words of
-   `Intent.WHO_ON_SHIFT`. Then add a line to the list in `tests/test_questions.py` such as
-   `("Show the roster for Saturday distribution", Intent.WHO_ON_SHIFT)`, and run
-   `pytest tests/test_questions.py`. If another intent now wins, the test fails and you see which
-   words compete.
+5. **Teach Ask a new word.** Add this row to `ACCEPTED` in `tests/test_ask_reading_table.py`:
+   `("Who is on the team for Saturday distribution?", I.WHO_ON_SHIFT, {"shift:Saturday distribution"}, NONE, "", False),`
+   and run `pytest tests/test_ask_reading_table.py`. It fails: Ask read the shift but did not
+   recognize the word 'team', so it would not answer. Now add `team 1` to the words of the
+   `I.WHO_ON_SHIFT` row in `domain/question_intents.py` ("who 2, working 2, ..., team 1") and
+   run it again: it passes, because every word is now accounted for.
 
 ## 9. If a judge asks "which parts did AI write?"
 

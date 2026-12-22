@@ -5,15 +5,14 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontMetrics
-from PySide6.QtWidgets import QHBoxLayout, QHeaderView, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHeaderView, QVBoxLayout, QWidget
 
 from turnout.domain.report_math import Measure
 from turnout.services.report_views import ReportResult
 from turnout.ui import theme
 from turnout.ui.pages.volunteer_common import clear_layout
-from turnout.ui.report_pdf import chart_note, chart_spec_for, earlier_cell, key_numbers
+from turnout.ui.report_pdf import chart_note, chart_spec_for, earlier_value, key_numbers
 from turnout.ui.widgets import BarChart, Column, DataTable, EmptyState, FlowLayout, Label
 
 _FIRST_NUMBER = re.compile(r"-?\d[\d,]*\.?\d*")
@@ -47,21 +46,37 @@ _SHOWN = {
 }
 
 
+_MAIN_TITLE = {
+    Measure.HOURS: "Hours",
+    Measure.PEOPLE: "Volunteers",
+    Measure.ATTENDANCE: "Attended",
+    Measure.PLACES: "Places filled",
+    Measure.VALUE: "Value",
+}
+
+
 def table_columns(result: ReportResult) -> list[int]:
-    """Indexes into ``result.columns`` that the on-screen table shows (name column first)."""
+    """Indexes into ``result.columns`` that the on-screen table shows (name column first).
+
+    A comparison adds three columns, so only the measure being compared is kept beside the name.
+    """
+    if result.compare_values:
+        title = _MAIN_TITLE[result.spec.measure]
+        if title in result.columns:
+            return [0, list(result.columns).index(title)]
     return [0] + [i + 1 for i in _SHOWN[result.spec.measure]]
 
 
 class KeyNumber(QWidget):
-    """A big number with a quiet label beside it, such as "760 hours served"."""
+    """A big number with a quiet label under it, such as "760" over "hours served"."""
 
     def __init__(self, value: str, label: str) -> None:
         super().__init__()
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(theme.current().space(1.5))
-        row.addWidget(Label(value, "key_number"), 0, Qt.AlignmentFlag.AlignBaseline)
-        row.addWidget(Label(label, "body", "quiet"), 0, Qt.AlignmentFlag.AlignBaseline)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(Label(value, "key_number"))
+        column.addWidget(Label(label, "body", "quiet"))
         self.setAccessibleName(f"{value} {label}")
 
 
@@ -136,14 +151,18 @@ class ReportView(QWidget):
         columns = [Column(result.columns[i], numeric=i > 0, stretch=i == 0) for i in shown]
         comparing = bool(result.compare_values)
         if comparing:
-            columns.append(Column("Earlier", numeric=True))
+            columns += [Column("Earlier", numeric=True), Column("Change", numeric=True)]
+            if any(r.compare_period for r in result.rows):
+                columns.append(Column("Compared month"))
         table = DataTable(columns, f"{result.chart_title}, table")
         rows = []
         for row in result.rows:
             cells = [row.label, *row.cells]
             line: list[object] = [cells[i] if i == 0 else Shown(cells[i]) for i in shown]
             if comparing:
-                line.append(earlier_cell(row))
+                line += [earlier_value(row), row.change_label or "no change"]
+                if any(r.compare_period for r in result.rows):
+                    line.append(row.compare_period)
             rows.append(line)
         table.set_rows(rows)
         _fit_number_columns(table, [c.title for c in columns], rows)

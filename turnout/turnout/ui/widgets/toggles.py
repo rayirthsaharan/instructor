@@ -163,7 +163,7 @@ class Chip(QAbstractButton):
         t = theme.current()
         metrics = QFontMetrics(t.font("small"))
         return QSize(
-            metrics.horizontalAdvance(self.text()) + t.space(7) + t.s(18),
+            metrics.horizontalAdvance(self.text()) + t.space(5) + t.s(18),
             max(t.s(34), metrics.height() + t.space(3)),
         )
 

@@ -18,6 +18,8 @@ VOCAB = Vocabulary(
     certificates=("Driver certificate", "First aid"),
     programs=((1, "Food pantry"), (2, "Tutoring")),
     shifts=((10, "Saturday distribution"), (11, "Homework help")),
+    areas=("Riverbend", "Eastside"),
+    roles=("Driver", "Tutor", "Greeter"),
 )
 
 

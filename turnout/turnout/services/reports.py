@@ -43,6 +43,7 @@ from turnout.services.report_views import (
 )
 from turnout.services.results import Result, blocked, saved
 from turnout.services.settings import SettingsService
+from turnout.storage.private import private_file
 
 _GROUP_TITLE = {
     GroupBy.PROGRAM: "Program",
@@ -355,6 +356,7 @@ class ReportService:
     def write_csv(self, result: ReportResult, path: Path) -> None:
         """Write the CSV as UTF-8 with a byte order mark so Excel reads accents correctly."""
         path.write_text(to_csv(result), encoding="utf-8-sig", newline="")
+        private_file(path)
 
     # ----- service record
     def service_record(

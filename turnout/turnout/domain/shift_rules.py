@@ -7,12 +7,16 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from turnout.domain.constants import (
+    DATE_TEXT_MAX,
+    LIST_MAX,
     MAX_NEEDED,
     MAX_SERIES_SHIFTS,
     MAX_SHIFT_HOURS,
     MIN_NEEDED,
+    NOTE_MAX,
     QUARTER_HOUR,
     SHORT_GAP_MINUTES,
+    SHORT_TEXT_MAX,
 )
 from turnout.domain.formatting import (
     format_hours,
@@ -22,7 +26,13 @@ from turnout.domain.formatting import (
     plural,
 )
 from turnout.domain.issues import Issue, Kind, Level, error, warning
-from turnout.domain.validation import check_name, clean_text
+from turnout.domain.validation import (
+    check_date_range,
+    check_name,
+    clean_text,
+    too_long,
+    too_many,
+)
 
 
 @dataclass(frozen=True)
@@ -100,6 +110,8 @@ def _check_times(
 ) -> tuple[datetime | None, datetime | None, list[Issue]]:
     """Check date, start and end together; return the datetimes when they make sense."""
     issues: list[Issue] = []
+    if max(len(draft.date), len(draft.start), len(draft.end), len(draft.end_date)) > DATE_TEXT_MAX:
+        return None, None, [error("date", "date_shape", "Enter a real date, such as 2027-04-17.")]
     day, start, end = parse_date(draft.date), parse_time(draft.start), parse_time(draft.end)
     if day is None:
         issues.append(error("date", "date_shape", "Enter a real date, such as 2027-04-17."))
@@ -116,6 +128,10 @@ def _check_times(
             issues.append(
                 error("end_date", "end_date_early", "The end date is before the start date.")
             )
+        else:
+            issues += check_date_range(end_day, today, "end_date")
+    if day is not None:
+        issues += check_date_range(day, today)
     if issues or day is None or start is None or end is None or end_day is None:
         return None, None, issues
     starts, ends = datetime.combine(day, start), datetime.combine(end_day, end)
@@ -137,7 +153,7 @@ def _check_times(
                 "end",
                 "shift_long",
                 f"Shifts can last up to {MAX_SHIFT_HOURS} hours. This one lasts "
-                f"{format_hours(hours * 60)}.",
+                f"{format_hours(hours * 60)} hours.",
                 Kind.SEMANTIC,
             )
         )
@@ -152,6 +168,20 @@ def _check_role(role: RoleDraft, index: int) -> tuple[ParsedRole | None, list[Is
     """Check one role row."""
     prefix = f"roles.{index}"
     issues = check_name(role.name, "role name", f"{prefix}.name")
+    issues += too_long(f"{prefix}.certificate_type", role.certificate_type, SHORT_TEXT_MAX, "type")
+    issues += too_many(f"{prefix}.skills", len(role.required_skills), "skills")
+    issues += too_many(f"{prefix}.skills", len(role.preferred_skills), "skills")
+    for word in (*role.required_skills, *role.preferred_skills):
+        issues += too_long(f"{prefix}.skills", word, SHORT_TEXT_MAX, "skill")
+    if max(len(role.needed), len(role.min_age)) > 6:
+        return None, [
+            *issues,
+            error(
+                f"{prefix}.needed",
+                "needed_range",
+                f"People needed must be a whole number from {MIN_NEEDED} to {MAX_NEEDED}.",
+            ),
+        ]
     needed = _whole_number(role.needed)
     if needed is None or not MIN_NEEDED <= needed <= MAX_NEEDED:
         issues.append(
@@ -222,7 +252,8 @@ def validate_shift(
     roles: list[ParsedRole] = []
     if not draft.roles:
         issues.append(error("roles", "roles_required", "Add at least one role, such as Greeter."))
-    for index, role_draft in enumerate(draft.roles):
+    issues += too_many("roles", len(draft.roles), "roles")
+    for index, role_draft in enumerate(draft.roles[:LIST_MAX]):
         role, role_issues = _check_role(role_draft, index)
         issues += role_issues
         if role:
@@ -253,7 +284,7 @@ def _check_repeat(draft: ShiftDraft, starts: datetime | None, issues: list[Issue
     """Check the 'repeat weekly until' date and add any issue to the list."""
     if not draft.repeat_until.strip():
         return None
-    until = parse_date(draft.repeat_until)
+    until = parse_date(draft.repeat_until) if len(draft.repeat_until) <= DATE_TEXT_MAX else None
     if until is None:
         issues.append(error("repeat_until", "date_shape", "Enter a real date to repeat until."))
         return None
@@ -285,7 +316,7 @@ def repeat_dates(first: date, until: date | None) -> list[date]:
     days = [first]
     if until is None:
         return days
-    while days[-1] + timedelta(days=7) <= until:
+    while days[-1] + timedelta(days=7) <= until and len(days) <= MAX_SERIES_SHIFTS:
         days.append(days[-1] + timedelta(days=7))
     return days
 
@@ -294,6 +325,12 @@ def validate_hours(
     text: str, shift_minutes: int, reason: str = ""
 ) -> tuple[int | None, list[Issue]]:
     """Check hours typed for one person: 0 to 24, quarter hours, reason above shift length."""
+    if len(reason) > NOTE_MAX or len(text) > DATE_TEXT_MAX:
+        return None, [
+            error("hours", "text_long", f"The reason can have up to {NOTE_MAX} characters.")
+            if len(reason) > NOTE_MAX
+            else error("hours", "hours_shape", "Enter hours as a number from 0 to 24.")
+        ]
     try:
         hours = float(text.strip().replace(",", "."))
     except ValueError:

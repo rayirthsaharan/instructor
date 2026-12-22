@@ -22,6 +22,7 @@ from turnout.services.views import (
     FillDraft,
     MatchList,
     MatchView,
+    NotFreeView,
 )
 
 
@@ -90,6 +91,7 @@ class MatchingService:
             empty_text="No one can take this place yet. Try the Skills gap list on Programs."
             if not matches
             else "",
+            not_free=tuple(NotFreeView(n.volunteer_id, n.name, n.reason) for n in result.not_free),
         )
 
     def fill_shift(self, shift_id: int) -> FillDraft | None:
@@ -105,7 +107,10 @@ class MatchingService:
                 places.append((role, len(places)))
             ranked[role.id] = {m.volunteer_id: m for m in self._rank(shift, role).matches}
         order = {
-            role_id: [m.volunteer_id for m in sorted(found.values(), key=lambda m: -m.exact_score)]
+            role_id: [
+                m.volunteer_id
+                for m in sorted(found.values(), key=lambda m: (not m.times_known, -m.exact_score))
+            ]
             for role_id, found in ranked.items()
         }
         plan = kuhn.assign([order[role.id] for role, _ in places])
@@ -183,6 +188,7 @@ def _view(match: Match) -> MatchView:
         match.reasons,
         match.summary,
         f"Book {first}",
+        match.times_known,
     )
 
 

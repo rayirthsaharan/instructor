@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 from turnout.ui import theme
 from turnout.ui.pages.base import Screen
 from turnout.ui.pages.brand_panel import BrandPanel
+from turnout.ui.pages.look_controls import LookControls
 from turnout.ui.widgets import Button, Field, Label, ScrollPage, SectionCard, TextInput
 
 
@@ -25,7 +26,7 @@ class StartScreen(Screen):
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        outer.addWidget(BrandPanel(), 2)
+        outer.addWidget(BrandPanel(tips=app.ctx.is_sample), 2)
         page = ScrollPage()
         outer.addWidget(page, 3)
         column = page.content
@@ -85,9 +86,12 @@ class StartScreen(Screen):
         inner.addWidget(self.create_button)
         card.body.addWidget(form)
         column.addWidget(card)
+        self.look = LookControls(app)
+        column.addWidget(self.look)
         column.addStretch(1)
         for widget in (card,):
             widget.setMaximumWidth(t.s(560))
+        self.bind_enter(self.create_button)
         self.setFocusProxy(self.sample_button)
 
     def focus_target(self) -> QWidget:

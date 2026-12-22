@@ -65,7 +65,7 @@ class PersonRow(QWidget):
         outer.setSpacing(1)
         head = QHBoxLayout()
         head.setSpacing(t.space(3))
-        self.name_label = Label(name, "body_strong" if compact else "h2")
+        self.name_label = Label(name, "body_strong" if compact else "h2", elide=True)
         head.addWidget(self.name_label, 1)
         if score is not None:
             head.addWidget(Label(str(score), "score"), 0, Qt.AlignmentFlag.AlignRight)
@@ -273,7 +273,7 @@ class RemovableTag(QFrame):
 
 
 class SidePanel(QFrame):
-    """A right-hand panel (316 px wide) with a title, close button and scrolling body.
+    """A right-hand panel (338 px wide) with a title, close button and scrolling body.
 
     Escape closes it and ``closed`` fires. Put content in ``body``.
     """
@@ -304,7 +304,7 @@ class SidePanel(QFrame):
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         holder = QWidget()
         self.body = QVBoxLayout(holder)
-        self.body.setContentsMargins(0, t.space(2), 0, t.space(3))
+        self.body.setContentsMargins(0, t.space(2), t.space(2.5), t.space(3))
         self.body.setSpacing(0)
         self._scroll.setWidget(holder)
         outer.addWidget(self._scroll, 1)

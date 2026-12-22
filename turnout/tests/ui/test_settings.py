@@ -110,7 +110,14 @@ def test_change_password_checks_both_boxes_and_the_old_password(app: TurnoutApp)
     assert panel.old.text() == ""
 
 
+def test_sample_data_has_no_backups_panel(app: TurnoutApp) -> None:
+    page = open_settings(app)
+    assert not hasattr(page, "backups_panel")
+
+
 def test_back_up_now_lists_the_copy_and_restore_asks_once(app: TurnoutApp) -> None:
+    app.ctx.backups.sample = False  # (and mode below)
+    app.ctx.mode = "real"  # backups are only offered for the organization's own data
     page = open_settings(app)
     page.backups_panel.now_button.click()
     assert len(page.backups_panel.restore_buttons) == 1
@@ -163,3 +170,43 @@ def test_save_sends_only_what_changed(app: TurnoutApp) -> None:
     page.save_button.click()
     saved = app.ctx.settings.get()
     assert saved.hourly_value == 41.0 and saved.weights == Weights()
+
+
+def test_leaving_with_unsaved_changes_asks_and_saving_clears_it(app: TurnoutApp) -> None:
+    page = open_settings(app)
+    assert not page.dirty
+    page.access.sizes.chip("125").click()  # applies at once, so it is not an unsaved change
+    assert not page.dirty
+    page.org_input.textEdited.emit("River Pantry")
+    assert page.dirty
+    page.value_input.setText("40")
+    page.save_button.click()
+    assert not page.dirty
+
+
+def test_restore_works_on_real_data_and_the_safety_copy_can_be_restored_back(
+    qtbot,
+    tmp_path,  # type: ignore[no-untyped-def]
+) -> None:
+    from turnout.services.app import AppContext, DataPaths
+
+    paths = DataPaths(tmp_path / "real")
+    ctx = AppContext.open_real(paths)
+    made = ctx.create_organization("River Pantry", "Rosa Delgado", "correct horse 9")
+    assert made.ok and made.value is not None
+    turnout = TurnoutApp(ctx, paths)
+    qtbot.addWidget(turnout.shell)
+    turnout.shell.resize(1024, 680)
+    turnout.shell.show()
+    turnout.sign_in(made.value)
+    page = open_settings(turnout)
+    assert page.backups_panel is not None
+    page.backups_panel.now_button.click()
+    page.org_input.setText("Changed Pantry")
+    page.save_button.click()
+    page.backups_panel.restore_buttons[-1].click()
+    page.notice_box.itemAt(0).widget().button.click()
+    assert turnout.ctx.settings.get().org_name == "River Pantry"
+    labels = [b.label for b in turnout.ctx.backups.list()]
+    assert labels[0] == "Before the last restore"
+    turnout.close()

@@ -49,10 +49,10 @@ QPushButton[variant="primary"]:hover {{ background: {t.hex("ink_hover")}; }}
 QPushButton[variant="primary"]:pressed {{ background: {t.hex("quiet")}; }}
 QPushButton[variant="danger"] {{ border-color: {t.hex("red")}; color: {t.hex("red")}; }}
 QPushButton[variant="link"] {{ border: none; background: transparent; color: {t.hex("blue")};
-    padding: 0; min-height: 0; text-decoration: underline; }}
+    padding: 0; min-height: {t.s(24)}px; min-width: {t.s(24)}px; text-decoration: underline; }}
 QPushButton[variant="link"]:hover {{ background: transparent; }}
 QPushButton[variant="linkdark"] {{ border: none; background: transparent; color: {white};
-    padding: 0; min-height: 0; text-decoration: underline; }}
+    padding: 0; min-height: {t.s(24)}px; min-width: {t.s(24)}px; text-decoration: underline; }}
 QPushButton[variant="linkdark"]:hover {{ background: transparent; }}
 QPushButton[kiosk="true"] {{ min-height: {t.kiosk_h - 4}px; {_font(t, "kiosk_button")} }}
 QPushButton[variant="inverse"] {{ background: transparent; color: {white}; border-color: {white}; }}

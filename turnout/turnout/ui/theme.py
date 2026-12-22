@@ -260,7 +260,7 @@ class Theme:
     @property
     def panel_w(self) -> int:
         """Width of a side panel such as Who to ask."""
-        return round(316 * (1 + (self.text_scale - 1) / 2))
+        return round(338 * (1 + (self.text_scale - 1) / 2))
 
 
 _DEFAULT = Theme("standard", STANDARD)

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from turnout.domain.formatting import MONTHS, WEEKDAYS, format_date, format_short_date
-from turnout.domain.questions import Entity, Reading, TimeSpec
+from turnout.domain.models import Volunteer
+from turnout.domain.questions import PART_HOURS, Entity, Reading, TimeSpec
 from turnout.domain.report_math import GroupBy, Measure
 from turnout.services.ask_views import AnswerRow, Target
 from turnout.services.env import Env
@@ -16,6 +17,7 @@ from turnout.services.report_views import ReportResult, ReportSpec
 from turnout.services.reports import ReportService
 from turnout.services.settings import SettingsService
 from turnout.services.shifts import ShiftService
+from turnout.services.volunteer import VolunteerService
 
 # What an answer function returns: a headline sentence, the rows under it, and where to go next.
 Reply = tuple[str, list[AnswerRow], Target | None]
@@ -31,12 +33,17 @@ class AskContext:
     matching: MatchingService
     recruiting: RecruitingService
     reports: ReportService
+    volunteer: VolunteerService
+
+    def today(self) -> date:
+        """Today, from the app's clock."""
+        return self.env.clock.today()
 
     def span(
         self, reading: Reading, default_days: int, forward: bool = False
     ) -> tuple[date, date, str]:
         """The days the question is about, with a label."""
-        today = self.env.clock.today()
+        today = self.today()
         if reading.when is not None:
             return reading.when.start, reading.when.end, when_words(reading.when)
         if forward:
@@ -51,13 +58,62 @@ class AskContext:
         """The person named in the question."""
         return next((e for e in reading.entities if e.kind == "person"), None)
 
+    def program(self, reading: Reading) -> Entity | None:
+        """The program named in the question, used as a filter."""
+        return next((e for e in reading.entities if e.kind == "program"), None)
+
     def report(
-        self, measure: Measure, group: GroupBy, start: date, end: date
+        self,
+        measure: Measure,
+        group: GroupBy,
+        start: date,
+        end: date,
+        program: Entity | None = None,
     ) -> tuple[list[AnswerRow], ReportResult]:
-        """Run a report for an answer."""
-        result = self.reports.run(ReportSpec(measure, group, start, end))
+        """Run a report for an answer, for one program when one is named."""
+        result = self.reports.run(self.spec(measure, group, start, end, program))
         rows = [AnswerRow(x.label, f"{x.cells[2]} hours, {x.cells[0]} people") for x in result.rows]
         return rows, result
+
+    @staticmethod
+    def spec(
+        measure: Measure, group: GroupBy, start: date, end: date, program: Entity | None = None
+    ) -> ReportSpec:
+        """A report spec, limited to one program when one is named."""
+        ids = (program.id,) if program and program.id is not None else ()
+        return ReportSpec(measure, group, start, end, ids)
+
+
+def report_target(spec: ReportSpec) -> Target:
+    """A link that opens Reports with these choices already made."""
+    return Target("reports", None, "Open this report", spec)
+
+
+def days_of(when: TimeSpec | None, start: date, end: date) -> list[date]:
+    """The days to look at: those of the time asked about (at most 14), or start to end."""
+    first, last = (when.start, when.end) if when else (start, end)
+    days = [first + timedelta(days=i) for i in range(min((last - first).days + 1, 14))]
+    return [d for d in days if when is None or when.covers(d)]
+
+
+def free_at(p: Volunteer, when: TimeSpec | None) -> bool:
+    """Does the person's recorded free time overlap the time asked about (any day in it)?"""
+    if when is None:
+        return True
+    lo, hi = PART_HOURS.get(when.part, (0, 24))
+    weekdays = {d.weekday() for d in days_of(when, when.start, when.end)}
+    return any(
+        a.weekday in weekdays
+        and a.start < time(min(hi, 23), 59 if hi >= 24 else 0)
+        and a.end > time(lo)
+        for a in p.availability
+    )
+
+
+def day_bounds(day: date, part: str = "") -> tuple[datetime, datetime]:
+    """Start and end of a day, or of its morning, afternoon or evening."""
+    lo, hi = PART_HOURS.get(part, (0, 24))
+    return datetime.combine(day, time(lo)), datetime.combine(day, time.min) + timedelta(hours=hi)
 
 
 def when_label(when: TimeSpec) -> str:

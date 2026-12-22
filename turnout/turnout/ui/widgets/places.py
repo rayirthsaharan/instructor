@@ -98,6 +98,13 @@ class PlaceStrip(QWidget):
         self.setSizePolicy(policy)
         self._describe()
 
+    def set_scale(self, scale: float) -> None:
+        """Make the blocks bigger or smaller (the Start screen fits 12 on one row)."""
+        if scale != self._scale:
+            self._scale = scale
+            self.updateGeometry()
+            self.update()
+
     @property
     def filled(self) -> int:
         """Places filled right now."""

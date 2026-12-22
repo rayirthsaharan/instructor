@@ -10,7 +10,9 @@ from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 from turnout.ui import theme
 from turnout.ui.pages.base import Screen
 from turnout.ui.pages.brand_panel import BrandPanel
+from turnout.ui.pages.look_controls import LookControls
 from turnout.ui.widgets import Button, ChipSelect, Field, Label, ScrollPage, SectionCard, TextInput
+from turnout.ui.widgets.layouts import FlowLayout
 
 SAMPLE_COORDINATOR = ("Rosa Delgado", "riverbend")
 SAMPLE_VOLUNTEER = ("Maya Chen", "2468")
@@ -28,7 +30,7 @@ class SignInScreen(Screen):
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        outer.addWidget(BrandPanel(), 2)
+        outer.addWidget(BrandPanel(tips=app.ctx.is_sample), 2)
         page = ScrollPage()
         outer.addWidget(page, 3)
         column = page.content
@@ -51,20 +53,21 @@ class SignInScreen(Screen):
         sample.setContentsMargins(0, 0, 0, 0)
         sample.setSpacing(t.space(3))
         sample.addWidget(Label("Choose who to try it as", "label"))
-        picks = QHBoxLayout()
-        picks.setSpacing(t.space(4))
+        picks_box = QWidget()
+        picks = FlowLayout(picks_box, t.space(4))  # wraps instead of running off the screen
         self.rosa = self._sample_button("Rosa Delgado, coordinator", "Password: riverbend")
         self.maya = self._sample_button("Maya Chen, volunteer", "PIN: 2468")
         self.rosa[0].clicked.connect(lambda: self._sample_in(*SAMPLE_COORDINATOR, True))
         self.maya[0].clicked.connect(lambda: self._sample_in(*SAMPLE_VOLUNTEER, False))
         for button, hint in (self.rosa, self.maya):
-            choice = QVBoxLayout()
+            group = QWidget()
+            choice = QVBoxLayout(group)
+            choice.setContentsMargins(0, 0, 0, 0)
             choice.setSpacing(t.space(1))
             choice.addWidget(button)
             choice.addWidget(hint)
-            picks.addLayout(choice)
-        picks.addStretch(1)
-        sample.addLayout(picks)
+            picks.addWidget(group)
+        sample.addWidget(picks_box)
         column.addWidget(self.sample_box)
         card = SectionCard("Sign in with a name")
         form = QWidget()
@@ -95,6 +98,8 @@ class SignInScreen(Screen):
         self.switch = Button("", "link")
         self.switch.clicked.connect(self._switch)
         column.addWidget(self.switch)
+        self.look = LookControls(app)
+        column.addWidget(self.look)
         column.addStretch(1)
         card.setMaximumWidth(t.s(560))
 

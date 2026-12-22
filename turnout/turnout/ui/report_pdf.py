@@ -23,7 +23,7 @@ def _format_for(measure: Measure):  # type: ignore[no-untyped-def]
     if measure is Measure.VALUE:
         return lambda v: f"${v:,.0f}"
     if measure is Measure.HOURS:
-        return lambda v: f"{v:,.1f}".removesuffix(".0")
+        return trimmed
     return lambda v: f"{v:,.0f}"
 
 
@@ -70,12 +70,21 @@ def key_numbers(result: ReportResult) -> list[tuple[str, str]]:
     ]
 
 
-def earlier_cell(row: ReportRow) -> str:
-    """What a row was compared with, such as "246 (up 11%), October 2026"."""
-    if row.compare_value is None:
-        return ""
-    text = f"{row.compare_value:g} ({row.change_label or 'no change'})"
-    return f"{text}, {row.compare_period}" if row.compare_period else text
+def trimmed(value: float) -> str:
+    """A number with up to two decimals and no trailing zeros, as the tables print hours."""
+    return f"{value:,.2f}".rstrip("0").rstrip(".")
+
+
+def earlier_value(row: ReportRow) -> str:
+    """The compared figure of a row, printed like the table prints it."""
+    return "" if row.compare_value is None else trimmed(row.compare_value)
+
+
+def _label(row: ReportRow, comparing: bool) -> str:
+    """The group name, with the month it was compared with when the service names one."""
+    if comparing and row.compare_period:
+        return f"{row.label} (against {row.compare_period})"
+    return row.label
 
 
 def table_rows(result: ReportResult) -> list[list[str]]:
@@ -83,12 +92,17 @@ def table_rows(result: ReportResult) -> list[list[str]]:
     t = result.totals
     comparing = bool(result.compare_values)
     rows = [
-        [row.label, *row.cells, *([earlier_cell(row)] if comparing else [])] for row in result.rows
+        [
+            _label(row, comparing),
+            *row.cells,
+            *([earlier_value(row), row.change_label or "no change"] if comparing else []),
+        ]
+        for row in result.rows
     ]
     if rows:
         rows.append(
             ["Total", t.people_label, str(t.shifts), t.hours_label, t.attendance_label,
-             str(t.places_filled), t.value_label, *([""] if comparing else [])]
+             str(t.places_filled), t.value_label, *(["", ""] if comparing else [])]
         )  # fmt: skip
     return rows
 
@@ -109,7 +123,7 @@ def write_report_pdf(result: ReportResult, path: Path) -> int:
     if result.compare_totals_text:
         doc.add_paragraph(result.compare_totals_text)
     doc.add_heading(result.chart_title)
-    titles = [*result.columns, *(["Earlier"] if result.compare_values else [])]
+    titles = [*result.columns, *(["Earlier", "Change"] if result.compare_values else [])]
     columns = [PdfColumn(c, numeric=i > 0) for i, c in enumerate(titles)]
     doc.add_table(columns, table_rows(result))
     for note in result.footnotes:

@@ -9,6 +9,7 @@ import pytest
 from tests.helpers import add_person, add_program, add_shift, person_draft, shift_draft
 from turnout.domain.constants import SAMPLE_NOW
 from turnout.domain.models import BookingStatus, ShiftStatus, VolunteerStatus
+from turnout.domain.validation import AvailabilityDraft
 from turnout.services.app import AppContext
 from turnout.services.views import CloseInput
 
@@ -50,7 +51,7 @@ def test_double_booking_is_blocked_across_shifts(empty: AppContext) -> None:
 
 
 def test_warning_needs_a_yes(empty: AppContext) -> None:
-    vid = add_person(empty, availability=())
+    vid = add_person(empty, availability=(AvailabilityDraft(1, "1:00 pm", "5:00 pm"),))
     _, roles = add_shift(empty, add_program(empty))
     first = empty.booking.book(vid, roles["Packer"])
     assert first.needs_confirmation and not first.ok and codes(first) == {"not_free"}

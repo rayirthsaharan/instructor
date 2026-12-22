@@ -120,7 +120,7 @@ class ChoicePane(QWidget):
     # ----- reading and writing the choices
     def _fit_width(self) -> None:
         """The pane grows at half the rate of the text."""
-        self.setFixedWidth(232 + (theme.current().s(232) - 232) // 2)
+        self.setFixedWidth(252 + (theme.current().s(252) - 252) // 2)
 
     def spec(self, preset: str = "", title: str = "") -> ReportSpec:
         """The choices as a ReportSpec (with the ready-made key and title when given)."""

@@ -17,7 +17,7 @@ No test calls the network or any paid service. Every test uses a temporary folde
 
 ## Logic tests (no screen needed)
 
-239 tests in 18 files. Last run: 239 passed in about 18 seconds.
+427 tests collected in 21 files. Last full run (13 seconds): 393 passed, 11 expected failures marked xfail, and 23 failed. The 23 failures are all in the Ask tests and `test_layers.py` (the question reader was being rewritten at the time) plus the packaged self-check that depends on it; none touch the rules below. Run it again before you rely on it.
 
 | File | Tests | What it proves |
 |---|---:|---|
@@ -32,6 +32,9 @@ No test calls the network or any paid service. Every test uses a temporary folde
 | `test_storage.py` | 9 | The schema, foreign keys, transactions, backup and restore. |
 | `test_services_core.py` | 26 | Booking, check-in, people, programs, coverage, with undo. |
 | `test_services_more.py` | 32 | Reports, recruiting, volunteers, settings, import and export. |
+| `test_hardening_rules.py` | 22 | Unknown free times, correcting a closed shift, one running copy, private files, sample backups, lockout, same-name sign-in, restore shape check, date and text limits, CSV overflow, "You're booked" messages. |
+| `test_ask_reading_table.py` | 134 | Every accepted and declined sample question, read exactly. |
+| `test_qa_ask_and_rules.py`, `test_qa_numbers.py` | 27, 5 | QA's independent checks: hand-calculated numbers and the open Ask defects. |
 | `test_review_fixes.py` | 11 | Month comparisons, labels, past-shift realism, at-risk text, Who to ask text. |
 | `test_demo_story.py` | 13 | The sample organization tells its story: 28 of 38 places, Daniel 91, Priya 85, Luis 77, hours 700 to 820, attendance 80 to 97 percent. |
 | `test_properties.py` | 1 | A Hypothesis property test: random bookings never break the capacity or overlap rules. |

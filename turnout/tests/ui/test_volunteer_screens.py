@@ -105,13 +105,10 @@ def test_print_service_record_writes_a_pdf_with_a_signature_line(
     assert "Saved record.pdf" in notice.accessibleName() and notice.button is not None
 
 
-def test_a_coordinator_is_told_these_screens_are_for_volunteers(app: TurnoutApp) -> None:
-    for key, text in (
-        ("find_a_shift", "Sign in as a volunteer"),
-        ("my_schedule", "Sign in as a volunteer"),
-        ("my_hours", "Sign in as a volunteer"),
-    ):
+def test_a_coordinator_cannot_open_the_volunteer_screens(app: TurnoutApp) -> None:
+    """The role guard refuses them (the screens' own "sign in as a volunteer" text is a backstop)."""
+    for key in ("find_a_shift", "my_schedule", "my_hours"):
+        before = app.shell.current_key
         app.shell.go(key)
-        page = app.shell.current_page()
-        assert page is not None
-        assert any(text in label.text() for label in page.findChildren(type(page.heading)))
+        assert app.shell.current_key == before
+        assert app.shell.undo_bar.message_label.text() == "That screen is not available to you."

@@ -133,6 +133,8 @@ class PersonFormScreen(Screen):
         buttons.addWidget(self.cancel_button)
         buttons.addStretch(1)
         layout.addLayout(buttons)
+        self.watch_edits()
+        self.bind_enter(self.save_button)
         for key in LIVE_FIELDS:
             box = self.fields[key].input
             if isinstance(box, TextInput):

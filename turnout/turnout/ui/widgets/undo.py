@@ -54,12 +54,24 @@ class UndoBar(QWidget):
     def offer(self, message: str, undo: Callable[[], None], seconds: int = UNDO_SECONDS) -> None:
         """Show ``message`` with an Undo button that calls ``undo``."""
         self._undo = undo
+        self.undo_button.show()
         self.message_label.setText(message)
         self.setAccessibleDescription(message)
         self.show()
         self.raise_()
         announce(self, f"{message}. Press Control Z to undo.")
         self._timer.start(seconds * 1000)
+
+    def tell(self, message: str, seconds: int = UNDO_SECONDS) -> None:
+        """Show ``message`` with no Undo button (for a refusal or a short notice)."""
+        self.offer(message, lambda: None, seconds)
+        self.undo_button.hide()
+
+    def clear(self) -> None:
+        """Forget any pending undo and hide the bar (at sign-out)."""
+        self._undo = None
+        self._timer.stop()
+        self.hide()
 
     def trigger_undo(self) -> None:
         """Run the undo callback once and hide the bar."""

@@ -251,7 +251,7 @@ def _blocks() -> QWidget:
     p.setContentsMargins(0, 0, 0, 0)
     p.setSpacing(0)
     p.addWidget(PersonRow("Daniel Okafor", "91, attended 11 of 12", compact=True))
-    p.addWidget(PersonRow("Priya Raman", "New, no shifts yet. Has every skill.", score=85))
+    p.addWidget(PersonRow("Priya Raman", "New, no shifts yet.", score=85))
     kiosk = QWidget()
     k = QVBoxLayout(kiosk)
     k.setContentsMargins(0, 0, 0, 0)

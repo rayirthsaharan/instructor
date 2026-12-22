@@ -51,7 +51,10 @@ REFERENCE_ARTICLES: tuple[Article, ...] = (
         EVERYONE,
         "Everything in Turnout can be done without a mouse. The focus ring shows where you are.",
         (),
-        ("Buttons are at least 40 pixels tall, and every control has a spoken name.",),
+        (
+            "Main buttons are 40 pixels tall, every target is at least 24 pixels, "
+            "and every control has a spoken name.",
+        ),
         "keyboard shortcuts keys ctrl tab focus accessibility narrator screen reader",
         table=SHORTCUTS,
     ),
