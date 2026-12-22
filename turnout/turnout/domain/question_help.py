@@ -70,9 +70,11 @@ TOPICS: tuple[HelpTopic, ...] = (
     ),
     HelpTopic(
         "Close a shift and record hours",
-        "finish finished record log hours attended no show excused end",
+        "finish finished record log hours attended no show excused end fix wrong correct "
+        "correction mistake closed change",
         "Choose the shift on Coverage, then Close shift. Mark each person attended, no-show "
-        "or excused. Hours default to the shift length and can be changed in quarter hours.",
+        "or excused. Hours default to the shift length and can be changed in quarter hours. "
+        "To fix hours later, choose Correct attendance on the closed shift.",
         "coverage",
     ),
     HelpTopic(
@@ -141,6 +143,15 @@ TOPICS: tuple[HelpTopic, ...] = (
         EVERYONE,
     ),
     HelpTopic(
+        "How the match score and reliability work",
+        "score scores points reliable calculated calculate weights ranking match explain read",
+        "Who to ask scores people out of 100: skills 35, reliability 25, interests 15, rest 15, "
+        "area 10. Reliability is (attended + 4) / (attended + missed + 5). Daniel Okafor scores "
+        "91 for the Saturday Driver place. The Help article has the worked example.",
+        "coverage",
+        COORDINATOR,
+    ),
+    HelpTopic(
         "Undo a change",
         "undo undone mistake back revert wrong accident accidentally made did",
         "After a change, a bar with an Undo button shows for about 10 seconds. Press Undo, or "
@@ -182,7 +193,7 @@ TOPICS: tuple[HelpTopic, ...] = (
     ),
     HelpTopic(
         "Print your service record",
-        "service record print hours proof school certificate pdf",
+        "service record print hours proof school certificate pdf copy get download",
         "On My hours, choose Print service record to save a PDF of your hours with a "
         "signature line.",
         "my_hours",
@@ -209,7 +220,10 @@ def visible_topics(role: str) -> tuple[HelpTopic, ...]:
 
 def score_topic(topic: HelpTopic, words: list[str]) -> tuple[int, set[str]]:
     """Points for one topic, and which of the question's words it used."""
-    title = {stem(w) for w in topic_words(topic.title) if w not in TITLE_IGNORE}
+    words_in_title = topic_words(topic.title)
+    title = {stem(w) for w in words_in_title if w not in TITLE_IGNORE}
+    title |= {stem(a + b) for a, b in zip(words_in_title, words_in_title[1:], strict=False)}
+    # (a joined pair counts too: "Back up" also matches "backup")
     keys = {stem(w) for w in topic_words(topic.keywords)}
     points, used = 0, set[str]()
     for word in set(words):

@@ -277,8 +277,7 @@ def test_message_wording_in_review_fixes(empty: AppContext) -> None:
         )
     }
     assert messages["name_required"] == "Enter an emergency contact name."
-    assert messages["date_old"].startswith("This birth date is 2")
-    assert "years ago" in messages["date_old"]
+    assert messages["date_old"] == "Check the year. This date is more than 120 years ago."
     long_shift = empty.shifts.check_draft(
         shift_draft(add_program(empty), end="11:00 pm", start="8:00 am")
     )
@@ -355,3 +354,124 @@ def test_a_huge_reason_or_hours_text_is_refused(empty: AppContext) -> None:
 
     assert validate_hours("3", 180, "r" * 5000)[1][0].code == "text_long"
     assert validate_hours("9" * 5000, 180)[1][0].code == "hours_shape"
+
+
+def test_durations_read_the_way_people_say_them() -> None:
+    from turnout.domain.formatting import format_duration
+
+    assert [format_duration(m) for m in (780 + 1, 120, 45, 90, 0, 60)] == [
+        "13 hours 1 minute",
+        "2 hours",
+        "45 minutes",
+        "1 hour 30 minutes",
+        "0 minutes",
+        "1 hour",
+    ]
+
+
+def test_role_names_stop_at_40_characters(empty: AppContext) -> None:
+    from dataclasses import replace
+
+    from turnout.domain.shift_rules import RoleDraft
+
+    draft = shift_draft(add_program(empty), roles=(RoleDraft("R" * 41, "1"),))
+    assert "name_long" in {i.code for i in empty.shifts.check_draft(draft)}
+    fine = replace(draft, roles=(RoleDraft("R" * 40, "1"),))
+    assert "name_long" not in {i.code for i in empty.shifts.check_draft(fine)}
+
+
+def test_warnings_carry_the_words_for_their_yes_button(empty: AppContext) -> None:
+    person = add_person(empty, "Ana Flores", availability=())
+    _, roles = add_shift(empty, add_program(empty))
+    asked = empty.booking.book(person, roles["Packer"])
+    assert asked.needs_confirmation and asked.confirm_label == "Book anyway"
+    assert asked.issues[0].message.endswith("Book anyway?")
+
+
+def test_a_move_between_two_places_of_one_role_is_not_announced(sample: AppContext) -> None:
+    draft = sample.matching.fill_shift(sample.shifts.week_coverage().urgent_shift_id or 0)
+    assert draft is not None
+    for line in draft.moves:
+        old, new = line.split(" was moved from ")[1].split(". ")[0].split(" to ")
+        assert old != new, line
+
+
+def test_restore_refuses_the_sample_and_files_without_a_coordinator(
+    tmp_path: Path, sample_master: Path
+) -> None:
+    ctx = AppContext.open_real(DataPaths(tmp_path / "real"))
+    try:
+        ctx.create_organization("Org", "Rosa", "secret1")
+        copy = tmp_path / "pick-me.db"
+        shutil.copy(sample_master, copy)
+        refused = ctx.backups.restore(copy)
+        assert "invented sample data" in refused.issues[0].message
+        good = ctx.backups.backup_now()
+        bad = tmp_path / "noacct.db"
+        shutil.copy(good, bad)
+        conn = sqlite3.connect(bad)
+        conn.execute("DELETE FROM account")
+        conn.commit()
+        conn.close()
+        assert "no coordinator account" in ctx.backups.restore(bad).issues[0].message
+    finally:
+        ctx.close()
+
+
+def test_the_pause_survives_a_restart_and_a_clock_set_back(tmp_path: Path) -> None:
+    paths = DataPaths(tmp_path / "real")
+    ctx = AppContext.open_real(paths)
+    ctx.create_organization("Org", "Rosa", "secret1")
+    for _ in range(5):
+        ctx.accounts.sign_in_coordinator("Rosa", "wrong")
+    ctx.close()
+    again = AppContext.open_real(paths)
+    try:
+        assert again.accounts.sign_in_coordinator("Rosa", "secret1").issues[0].code == "locked"
+    finally:
+        again.close()
+    now, wall = [0.0], [1_000_000.0]
+    # Reopened 10 seconds later: 20 seconds are left. Reopened after the clock moved back:
+    # the whole 30, never more and never none.
+    later = AppContext.open_real(paths)
+    try:
+        started = later.env.accounts.tries()["rosa"][1]
+        assert started is not None
+        for opened_at, expected in ((started + 10, 20), (started - 5000, 30), (started + 500, 0)):
+            wall[0] = opened_at
+            service = AccountService(later.env, lambda: now[0], lambda: wall[0])
+            locked = service.sign_in_coordinator("Rosa", "secret1")
+            if expected:
+                assert locked.issues[0].code == "locked"
+                now[0] += expected - 1
+                assert service.sign_in_coordinator("Rosa", "secret1").issues[0].code == "locked"
+                now[0] += 2
+            assert service.sign_in_coordinator("Rosa", "secret1").ok
+            now[0] += 100
+            later.env.accounts.save_tries(
+                "rosa", 0, started
+            )  # put the pause back for the next case
+    finally:
+        later.close()
+
+
+def test_an_older_file_and_an_older_backup_are_brought_up_to_date(tmp_path: Path) -> None:
+    paths = DataPaths(tmp_path / "real")
+    ctx = AppContext.open_real(paths)
+    ctx.create_organization("Org", "Rosa", "secret1")
+    backup = ctx.backups.backup_now()
+    ctx.close()
+    for target in (paths.real_db, backup):  # make both look like version 1
+        conn = sqlite3.connect(target)
+        conn.execute("DROP TABLE sign_in_try")
+        conn.execute("PRAGMA user_version = 1")
+        conn.commit()
+        conn.close()
+    reopened = AppContext.open_real(paths)
+    try:
+        assert reopened.db.row("PRAGMA user_version")[0] == 2  # type: ignore[index]
+        assert reopened.backups.restore(backup).ok  # a version 1 backup is accepted
+        assert reopened.db.row("PRAGMA user_version")[0] == 2  # type: ignore[index]
+        assert not reopened.accounts.sign_in_coordinator("Rosa", "bad").ok  # table is back
+    finally:
+        reopened.close()

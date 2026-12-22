@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeySequence, QPainter, QPaintEvent, QResizeEvent, QShortcut
+from PySide6.QtGui import QCloseEvent, QKeySequence, QPainter, QPaintEvent, QResizeEvent, QShortcut
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QMainWindow,
@@ -90,6 +90,7 @@ class Shell(QMainWindow):
         self._action_widgets: list[QWidget] = []
         self._build()
         self.guard: Callable[[str], str | None] | None = None
+        self._close_asked = False
         self._shortcuts: list[QShortcut] = []
         self._number_shortcuts: list[QShortcut] = []
         self._add_shortcut("Ctrl+K", self.open_ask)
@@ -342,6 +343,7 @@ class Shell(QMainWindow):
         self._stack.setCurrentWidget(page)
         page.on_show(dict(params))
         page.dirty = False
+        self._close_asked = False
         self._set_chrome(page)
         self._sync_menu()
         self._set_actions(page.top_actions())
@@ -415,6 +417,19 @@ class Shell(QMainWindow):
         self.undo_bar.adjustSize()
         x = left + (central.width() - left - self.undo_bar.width()) // 2
         self.undo_bar.move(x, central.height() - self.undo_bar.height() - t.space(5))
+
+    def _close_now(self) -> None:
+        self.close()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Ask once before closing over an unsaved form; a second request always closes."""
+        page = self.current_page()
+        if page is not None and page.dirty and not self._close_asked:
+            self._close_asked = True
+            event.ignore()
+            page.ask_leave(lambda: self._leave_then(self._close_now))
+            return
+        super().closeEvent(event)
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         """Keep overlays placed."""

@@ -32,7 +32,7 @@ class CheckInCard(QWidget):
         text = QVBoxLayout()
         text.setSpacing(t.space(1))
         text.addWidget(Label(name, "kiosk_name", elide=True))
-        detail = Label(role, "kiosk_detail", "quiet")
+        detail = Label(role, "kiosk_detail", "quiet", elide=True)
         text.addWidget(detail)
         row.addLayout(text, 1)
         self.button = Button("Check in", "primary", kiosk=True)

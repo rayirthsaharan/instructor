@@ -75,6 +75,43 @@ REFERENCE_ARTICLES: tuple[Article, ...] = (
         "help",
     ),
     Article(
+        "match_score",
+        "How the match score and reliability work",
+        "coordinator",
+        "Who to ask scores each person who can do a place out of 100. Reliability is one part.",
+        (
+            Step(
+                "People who cannot do the place (no certificate, a missing skill, too young, "
+                "not free, booked elsewhere) are left out first."
+            ),
+            Step(
+                "Everyone left gets points: skills 35, reliability 25, interests 15, rest 15, "
+                "area 10. You can change these weights in Settings.",
+                "settings",
+            ),
+            Step(
+                "Reliability is (attended + 4) / (attended + missed + 5), so one miss is not "
+                "fatal and a new person starts at 0.8."
+            ),
+            Step(
+                "Rest counts days since the last shift, up to 28. A neighboring area earns half "
+                "of the area points."
+            ),
+        ),
+        ("Example: Daniel Okafor for the Saturday Driver place has 91 (91.17 rounded).",),
+        "score scores points reliability reliable calculated calculate weights ranking match "
+        "why first",
+        "coverage",
+        (
+            ("Skills: 2 of 2", "35.00"),
+            ("Reliability: (11 + 4) / (11 + 1 + 5)", "22.06"),
+            ("Interests: shares the cause", "15.00"),
+            ("Rest: 17 of 28 days", "9.11"),
+            ("Area: same area", "10.00"),
+            ("Total", "91.17, shown as 91"),
+        ),
+    ),
+    Article(
         "credits",
         "Credits and licenses",
         EVERYONE,

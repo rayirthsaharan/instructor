@@ -109,4 +109,5 @@ class BackupService:
             source.backup(self.env.db.conn)
         finally:
             source.close()
+        self.env.db.migrate()  # a backup from an older version gets what is new
         return saved(None, "Data restored. Your earlier data was saved first.")

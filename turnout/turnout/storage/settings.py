@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 from turnout.storage.database import Database
 
 
@@ -36,6 +38,27 @@ class AccountRepo:
     def __init__(self, db: Database) -> None:
         """Use the given database."""
         self.db = db
+
+    def tries(self) -> dict[str, tuple[int, float | None]]:
+        """Saved wrong-sign-in counts: key to (wrong tries, wall-clock second a pause began)."""
+        try:
+            rows = self.db.rows("SELECT key, wrong, locked_at FROM sign_in_try")
+        except sqlite3.Error:  # a file not yet brought up to date has no such table
+            return {}
+        return {r["key"]: (int(r["wrong"]), r["locked_at"]) for r in rows}
+
+    def save_tries(self, key: str, wrong: int, locked_at: float | None) -> None:
+        """Remember one key's wrong tries and pause start (written as it happens)."""
+        self.db.run(
+            "INSERT INTO sign_in_try(key, wrong, locked_at) VALUES (?, ?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET wrong = excluded.wrong,"
+            " locked_at = excluded.locked_at",
+            (key, wrong, locked_at),
+        )
+
+    def forget_tries(self, key: str) -> None:
+        """Clear a key after a right answer."""
+        self.db.run("DELETE FROM sign_in_try WHERE key = ?", (key,))
 
     def count(self) -> int:
         """How many accounts exist (zero means first run)."""

@@ -349,6 +349,7 @@ class PeopleService:
                         "has_bookings",
                         f"{person.first_name} has {plural(len(coming), 'coming shift')}. "
                         "Archiving cancels them. Archive anyway?",
+                        confirm="Archive anyway",
                     ),
                 ),
             )

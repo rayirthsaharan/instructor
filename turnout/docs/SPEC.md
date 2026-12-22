@@ -59,5 +59,5 @@ Match `docs/mockups/*.png` closely (1024x680 at 1x; the PNGs are 2x). `docs/mock
 - Help: searchable articles, a page mapping each phrase of the FBLA prompt to a screen with a button that opens it, keyboard shortcuts, credits.
 
 ## 6. Checks
-Venv: `/home/user/turnout-venv` (`. /home/user/turnout-venv/bin/activate`). Run from `turnout/`. UI runs headless with `QT_QPA_PLATFORM=offscreen`. Checks: `ruff check . && ruff format --check . && mypy turnout && pytest -q`.
+Use a virtual environment with `requirements-dev.txt` installed. Run from `turnout/`. UI runs headless with `QT_QPA_PLATFORM=offscreen`. Checks: `ruff check . && ruff format --check . && mypy turnout && pytest -q`.
 Do not touch anything outside `turnout/` (no Instructor logs or docs). Do not commit.

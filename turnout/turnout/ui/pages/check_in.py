@@ -45,7 +45,7 @@ class CheckInScreen(Screen):
         head = QHBoxLayout()
         titles = QVBoxLayout()
         titles.setSpacing(0)
-        self.heading = Label("", "kiosk_title", wrap=True)
+        self.heading = Label("", "kiosk_title", elide=True)
         self.subtitle = Label("", "kiosk_text", "quiet", wrap=True)
         titles.addWidget(self.heading)
         titles.addWidget(self.subtitle)

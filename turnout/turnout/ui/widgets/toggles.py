@@ -162,8 +162,9 @@ class Chip(QAbstractButton):
         """Text plus room for the check mark."""
         t = theme.current()
         metrics = QFontMetrics(t.font("small"))
+        text = min(metrics.horizontalAdvance(self.text()), t.s(180))  # a long name is cut, below
         return QSize(
-            metrics.horizontalAdvance(self.text()) + t.space(5) + t.s(18),
+            text + t.space(5) + t.s(18),
             max(t.s(34), metrics.height() + t.space(3)),
         )
 
@@ -214,10 +215,12 @@ class Chip(QAbstractButton):
             left += side + t.space(1.5)
         p.setPen(fg)
         p.setFont(t.font("small"))
+        room = int(rect.width() - left)
+        shown = p.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, room)
         p.drawText(
             QRectF(left, 0, rect.width() - left, rect.height()),
             int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft),
-            self.text(),
+            shown,
         )
         if self.hasFocus() and self._ring:
             paint_focus_ring(p, rect, t.radius)

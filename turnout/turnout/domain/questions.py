@@ -313,6 +313,13 @@ def _lookup(work: Work, time: TimeFound, negations: list[int], leftover: list[in
             build: _Builder) -> Reading:  # fmt: skip
     """A name or a time on its own ("Saturday", "Park cleanup", "drivers"): show that thing."""
     kinds = {e.kind for e in work.entities}
+    if (
+        not kinds and not time.when and leftover and not negations and "who" not in work.texts
+    ):  # "what is reliability": a help topic?
+        asked = [work.texts[i] for i in leftover]
+        topic, used = pick_topic(asked, build.vocab.help_topics)
+        if topic is not None and set(asked) <= used:
+            return build.make(Intent.HELP, 0.8, [], [], topic=topic)
     words = [work.words[i].raw for i in leftover]
     if words or negations or work.choices or work.number is not None or time.several:
         problems = (

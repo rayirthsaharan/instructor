@@ -105,6 +105,7 @@ def test_nothing_is_saved_when_one_setting_is_bad(empty: AppContext) -> None:
 # ----- backups
 def test_backup_list_prune_and_restore(empty: AppContext) -> None:
     vid = add_person(empty, "Priya Raman")
+    empty.create_organization("Org", "Rosa", "secret1")  # a backup needs someone who can sign in
     first = empty.backups.backup_now()
     assert first.exists() and empty.backups.daily_backup() is None  # one per day
     assert [b.path for b in empty.backups.list()] == [first]

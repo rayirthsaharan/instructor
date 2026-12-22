@@ -4,39 +4,47 @@ How Turnout is tested, how to run it, and what each group of tests proves. Count
 
 ## Run it
 
+The team's one command runs lint, types and tests:
+
 ```
-. .venv/bin/activate            # or use the venv from run.command / run.bat
+scripts/check.sh          # Windows: scripts\check.bat
+scripts/check.sh --all    # the same, plus the slow screen tests
+```
+
+By hand, from the `turnout` folder with the virtual environment active:
+
+```
 pip install -r requirements-dev.txt
 ruff check . && ruff format --check . && mypy turnout
-pytest -q --ignore=tests/ui     # logic tests: about 20 seconds
-QT_QPA_PLATFORM=offscreen pytest -q tests/ui   # screen tests: several minutes
-python -m turnout --self-check  # opens the sample, builds every page, signs in twice
+pytest -q --ignore=tests/ui                     # logic tests: about 20 seconds
+QT_QPA_PLATFORM=offscreen pytest -q tests/ui    # screen tests: several minutes
+python -m turnout --self-check                  # opens the sample, builds every page, signs in twice
 ```
+
+The checks are split because the logic tests need no screen and finish in seconds, while the screen tests start Qt and build the sample for many tests. Run the logic tests after every change and the screen tests before you share one.
 
 No test calls the network or any paid service. Every test uses a temporary folder and a pinned clock (Monday, April 12, 2027, 9:00 am), so results do not depend on the day you run them.
 
 ## Logic tests (no screen needed)
 
-427 tests collected in 21 files. Last full run (13 seconds): 393 passed, 11 expected failures marked xfail, and 23 failed. The 23 failures are all in the Ask tests and `test_layers.py` (the question reader was being rewritten at the time) plus the packaged self-check that depends on it; none touch the rules below. Run it again before you rely on it.
+823 tests in 26 files, all passing at the last run (20 seconds).
 
 | File | Tests | What it proves |
 |---|---:|---|
-| `test_formatting.py` | 22 | Dates, times (`8:00 to 11:00 am`), hours (`1 hour`), plurals, lists of words. |
-| `test_validation.py` | 11 | Every field rule: syntax errors, meaning errors, the duplicate email (with the existing person's id), warnings. |
-| `test_shift_rules.py` | 11 | Overlap, rest, capacity, over-length shifts, repeating shifts, the cancel and undo rules. |
-| `test_matching.py` | 15 | The 5 score factors, exact points, ties, who is left out and why. |
-| `test_kuhn.py` | 6 | Best assignment of people to roles (Kuhn's algorithm) against brute force on small cases. |
+| `test_formatting.py` | 22 | Dates, times (`8:00 to 11:00 am`), hours and durations, plurals, lists of words. |
+| `test_validation.py` | 11 | Every field rule: syntax, meaning, the duplicate email (with the existing person's id), warnings. |
+| `test_shift_rules.py` | 11 | Overlap, rest, capacity, over-length shifts, repeating shifts, cancel and undo rules. |
+| `test_matching.py` | 15 | The five score factors, exact points, ties, who is left out and why, unknown free times. |
+| `test_kuhn.py` | 6 | Best assignment of people to roles against brute force on small cases. |
 | `test_report_math.py` | 8 | Grouping, totals, comparison, rounding. |
-| `test_questions.py` | 41 | Ask reads 19 kinds of question, typos, dates, names; about 40 sentences. |
-| `test_ask_headlines.py` | 14 | Every Ask headline for none, one and many results. |
+| `test_review_fixes.py` | 11 | Month comparisons, labels, past-shift realism, at-risk text, Who to ask text. |
+| `test_hardening_rules.py` | 29 | One running copy, private files, sample backups, lockout (also across a restart), same-name sign-in, restore checks, date and text limits, CSV overflow, correcting a closed shift, "You're booked" messages. |
 | `test_storage.py` | 9 | The schema, foreign keys, transactions, backup and restore. |
 | `test_services_core.py` | 26 | Booking, check-in, people, programs, coverage, with undo. |
 | `test_services_more.py` | 32 | Reports, recruiting, volunteers, settings, import and export. |
-| `test_hardening_rules.py` | 22 | Unknown free times, correcting a closed shift, one running copy, private files, sample backups, lockout, same-name sign-in, restore shape check, date and text limits, CSV overflow, "You're booked" messages. |
-| `test_ask_reading_table.py` | 134 | Every accepted and declined sample question, read exactly. |
-| `test_qa_ask_and_rules.py`, `test_qa_numbers.py` | 27, 5 | QA's independent checks: hand-calculated numbers and the open Ask defects. |
-| `test_review_fixes.py` | 11 | Month comparisons, labels, past-shift realism, at-risk text, Who to ask text. |
 | `test_demo_story.py` | 13 | The sample organization tells its story: 28 of 38 places, Daniel 91, Priya 85, Luis 77, hours 700 to 820, attendance 80 to 97 percent. |
+| `test_questions.py`, `test_ask_headlines.py`, `test_ask_reading_table.py`, `test_ask_facts.py`, `test_ask_everyday.py` | 41, 14, 374, 24, 26 | Ask: every accepted and declined sample question read exactly, headlines for none, one and many results, and the facts in each answer. |
+| `test_qa_ask_and_rules.py`, `test_qa_numbers.py`, `test_qa_recheck.py` | 27, 5, 11 | QA's independent checks: hand-calculated numbers, Ask edge cases, and the recheck of earlier fixes. |
 | `test_properties.py` | 1 | A Hypothesis property test: random bookings never break the capacity or overlap rules. |
 | `test_layers.py` | 6 | The layer rules (domain imports no one, only storage has SQL, UI calls services only, no file over 450 lines, no `datetime.now()` outside the clock). |
 | `test_security.py` | 4 | Parameterized SQL only, PIN hashing, no secrets in the repository, text from files is data. |
@@ -45,11 +53,26 @@ No test calls the network or any paid service. Every test uses a temporary folde
 
 ## Screen tests (`tests/ui`)
 
-They drive the real windows with pytest-qt in Qt's offscreen mode. They cover the theme and widgets, every page, the flows (sign in, book, check in, add a person, import, undo), the PDF and error paths, and a gallery that builds every component. They are slower because Qt is started and the sample is built for many of them.
+313 tests in 18 files. They drive the real windows with pytest-qt in Qt's offscreen mode: the theme and widgets, every page, the flows (sign in, book, check in, add a person, import, undo), keyboard and accessibility checks, the PDF and error paths, and a gallery that builds every component.
 
-Collected: 217 tests in 13 files (`test_app_flows` 34, `test_ui_widgets` 41, `test_ui_shell` 22, `test_ui_gallery` 18, `test_people` 17, `test_reports` 16, `test_help` 15, `test_settings` 14, `test_ui_theme` 13, `test_programs` 8, `test_volunteer_screens` 8, `test_ui_pdf_errors` 6, `test_reports_pdf` 5).
+| File | Tests |
+|---|---:|
+| `test_access.py` | 60 |
+| `test_ui_widgets.py` | 41 |
+| `test_app_flows.py` | 35 |
+| `test_ui_shell.py` | 22 |
+| `test_ui_gallery.py` | 18 |
+| `test_people.py`, `test_settings.py` | 17, 17 |
+| `test_reports.py` | 16 |
+| `test_help.py` | 15 |
+| `test_app_screens.py`, `test_ui_theme.py` | 13, 13 |
+| `test_app_more.py` | 10 |
+| `test_programs.py`, `test_qa_judge.py`, `test_volunteer_screens.py` | 8, 8, 8 |
+| `test_ui_pdf_errors.py` | 6 |
+| `test_reports_pdf.py` | 5 |
+| `test_ask_report_link.py` | 1 |
 
-Last run: the screen suite is slow (about 5 seconds of setup for each test that builds the sample, so the whole suite takes well over 20 minutes on a small machine) and was **not run to the end** while the screens were still being finished. In the part that did run, the sample-controls test in `test_app_flows.py` failed because the label under test showed "Sample data" without the day. Run the suite yourself before you rely on it, and replace this paragraph with the result.
+The screen suite is the slow one (about 5 seconds of setup for each test that builds the sample). Its result is whatever `scripts/check.sh --all` prints on your computer.
 
 ## Why these groups
 

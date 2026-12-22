@@ -114,7 +114,7 @@ def test_hours_rules() -> None:
     assert validate_hours("0", 180) == (0, [])
     over = validate_hours("5", 180)
     assert over[0] is None
-    assert over[1][0].message == "The shift was 3 hours. Add a reason to record 5."
+    assert over[1][0].message == "The shift was 3 hours. Add a reason to record 5 hours."
     assert validate_hours("5", 180, "Stayed to clean up") == (300, [])
     assert validate_hours("2.1", 180)[1][0].code == "hours_quarter"
     for junk in ("", "abc", "-1", "25", "nan", "inf"):

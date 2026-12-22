@@ -169,6 +169,7 @@ def check_booking(volunteer: Volunteer, ctx: BookingContext) -> list[Issue]:
                 "volunteer",
                 "times_unknown",
                 f"{name}'s free times are not recorded. Book anyway?",
+                confirm="Book anyway",
             )
         )
     elif not free_then(volunteer, shift):
@@ -177,6 +178,7 @@ def check_booking(volunteer: Volunteer, ctx: BookingContext) -> list[Issue]:
                 "volunteer",
                 "not_free",
                 f"{name} has not said they are free then. Book anyway?",
+                confirm="Book anyway",
             )
         )
     nearby = [

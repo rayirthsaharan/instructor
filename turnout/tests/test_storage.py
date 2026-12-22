@@ -130,6 +130,7 @@ def test_data_survives_close_and_reopen(tmp_path: Path) -> None:
 
 def test_backup_copy_check_and_prune(tmp_path: Path, empty: AppContext) -> None:
     add_person(empty)
+    empty.create_organization("Org", "Rosa", "secret1")  # a backup needs someone who can sign in
     target = tmp_path / "b" / "turnout-2027-04-12-090000.db"
     files.copy_database(empty.db.conn, target)
     assert files.check_backup(target) is None

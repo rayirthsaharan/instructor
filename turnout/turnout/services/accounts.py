@@ -36,6 +36,7 @@ class _Tries:
 
     wrong: int = 0
     locked_until: float | None = None  # seconds on the monotonic timer
+    locked_at: float | None = None  # wall-clock second the pause began (saved with the account)
 
 
 class AccountService:
@@ -45,11 +46,23 @@ class AccountService:
     object, so it resets when the app restarts (acceptable for a one-computer desk app).
     """
 
-    def __init__(self, env: Env, timer: Callable[[], float] = time.monotonic) -> None:
-        """Use the shared toolbox. The pause runs on a monotonic timer, not the (pinned) clock."""
+    def __init__(
+        self,
+        env: Env,
+        timer: Callable[[], float] = time.monotonic,
+        wall: Callable[[], float] = time.time,
+    ) -> None:
+        """Use the shared toolbox. The pause runs on a monotonic timer, not the (pinned) clock.
+
+        Wrong tries and a pause in progress are saved in the database, so closing and
+        reopening the app does not clear them. After a restart the wall clock tells how much
+        of the pause is left; a clock set back gives the full pause, never more and never none.
+        """
         self.env = env
         self._timer = timer
+        self._wall = wall
         self._tries: dict[str, _Tries] = {}
+        self._load()
 
     # ----- coordinator
     def needs_setup(self) -> bool:
@@ -186,6 +199,18 @@ class AccountService:
         return blocked([self._wrong(name, "That name and PIN do not match.", ids)])
 
     # ----- lockout
+    def _load(self) -> None:
+        """Read saved tries and turn a pause in progress into a deadline on the timer."""
+        saved_tries = self.env.accounts.tries()
+        for key, (wrong, locked_at) in saved_tries.items():
+            tries = _Tries(wrong, None, locked_at)
+            if locked_at is not None:
+                elapsed = self._wall() - locked_at
+                left = LOCKOUT_SECONDS if elapsed < 0 else LOCKOUT_SECONDS - elapsed
+                if left > 0:
+                    tries.locked_until = self._timer() + min(left, LOCKOUT_SECONDS)
+            self._tries[key] = tries
+
     @staticmethod
     def _key(name: str) -> str:
         """One key for every way of typing a name: spaces collapsed, case ignored."""
@@ -213,7 +238,8 @@ class AccountService:
     def _forgive(self, name: str, ids: Iterable[int] = ()) -> None:
         """Clear the count after a right answer."""
         for k in self._keys(name, ids):
-            self._tries.pop(k, None)
+            if self._tries.pop(k, None) is not None:
+                self.env.accounts.forget_tries(k)
 
     def _wrong(self, name: str, message: str, ids: Iterable[int] = ()) -> Issue:
         """Count a wrong try against the name and the accounts; the fifth starts a pause."""
@@ -224,7 +250,9 @@ class AccountService:
             if tries.wrong >= MAX_PIN_TRIES:
                 tries.wrong = 0
                 tries.locked_until = self._timer() + LOCKOUT_SECONDS
+                tries.locked_at = self._wall()
                 locked = True
+            self.env.accounts.save_tries(k, tries.wrong, tries.locked_at)
         if locked:
             return error(
                 "password", "locked", f"Too many wrong tries. Wait {LOCKOUT_SECONDS} seconds."

@@ -125,7 +125,7 @@ group covers, with counts, is in [docs/TESTING.md](docs/TESTING.md).
   and there is no sync. Use Settings to make a backup and copy it elsewhere.
 - **No online sign-up and no email or text sending.** Volunteers are added by the coordinator, or by
   CSV import. "Copy a message" puts text on the clipboard; you paste it into your own email or phone.
-- **Ask understands 19 kinds of question**, by rules, not by an AI model. When it does not
+- **Ask answers plain questions about your people, shifts and hours**, by rules, not by an AI model. When it does not
   understand it says so and offers three questions it can answer.
 - **Sign-in is for a shared desk computer.** The coordinator password and volunteer PINs are
   hashed, and five wrong tries pause that name for 30 seconds, but there is no account recovery:

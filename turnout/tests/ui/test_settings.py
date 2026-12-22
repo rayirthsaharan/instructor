@@ -115,21 +115,17 @@ def test_sample_data_has_no_backups_panel(app: TurnoutApp) -> None:
     assert not hasattr(page, "backups_panel")
 
 
-def test_back_up_now_lists_the_copy_and_restore_asks_once(app: TurnoutApp) -> None:
+def test_restoring_the_sample_into_real_data_is_refused(app: TurnoutApp) -> None:
     app.ctx.backups.sample = False  # (and mode below)
-    app.ctx.mode = "real"  # backups are only offered for the organization's own data
+    app.ctx.mode = "real"  # pretend, so the copy made here holds the sample
     page = open_settings(app)
     page.backups_panel.now_button.click()
     assert len(page.backups_panel.restore_buttons) == 1
-    page.org_input.setText("Kept after restore?")
+    page.org_input.setText("Not replaced")
     page.save_button.click()
     page.backups_panel.restore_buttons[0].click()
-    warning = page.notice_box.itemAt(0).widget()
-    assert warning.kind == "warning" and warning.button is not None
-    assert app.ctx.settings.get().org_name == "Kept after restore?"  # nothing yet
-    warning.button.click()
-    assert app.ctx.settings.get().org_name == "Riverbend Community Services"
-    assert page.org_input.text() == "Riverbend Community Services"
+    page.notice_box.itemAt(0).widget().button.click()
+    assert app.ctx.settings.get().org_name == "Not replaced"
 
 
 def test_sign_out_returns_to_sign_in(app: TurnoutApp) -> None:
@@ -205,8 +201,12 @@ def test_restore_works_on_real_data_and_the_safety_copy_can_be_restored_back(
     page.org_input.setText("Changed Pantry")
     page.save_button.click()
     page.backups_panel.restore_buttons[-1].click()
-    page.notice_box.itemAt(0).widget().button.click()
+    warning = page.notice_box.itemAt(0).widget()
+    assert warning.kind == "warning" and warning.button is not None
+    assert turnout.ctx.settings.get().org_name == "Changed Pantry"  # it asks before doing anything
+    warning.button.click()
     assert turnout.ctx.settings.get().org_name == "River Pantry"
+    assert page.org_input.text() == "River Pantry"
     labels = [b.label for b in turnout.ctx.backups.list()]
     assert labels[0] == "Before the last restore"
     turnout.close()

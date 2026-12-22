@@ -104,6 +104,11 @@ PHRASINGS: dict[str, tuple[str, str, str]] = {
         "how can I reset my PIN",
         "how do I get a new pin",
     ),
+    "How the match score and reliability work": (
+        "what is reliability",
+        "how is the score calculated",
+        "how do I read the match score",
+    ),
     "Use Ask and keyboard shortcuts": (
         "how do I use Ask",
         "where are the keyboard shortcuts",

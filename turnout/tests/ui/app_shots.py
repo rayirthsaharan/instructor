@@ -154,6 +154,9 @@ def shot_start_sign_in(app: TurnoutApp, save: Saver, suffix: str) -> None:
 
 def shot_ask(app: TurnoutApp, save: Saver, suffix: str) -> None:
     """The Ask overlay with the answer to the mockup's question."""
+    page = app.shell.current_page()
+    if page is not None:
+        page.dirty = False  # an earlier shot typed into a form
     app.shell.go("coverage")
     app.shell.open_ask("Who can drive on Saturday morning?")
     app.shell.ask.submitted.emit("Who can drive on Saturday morning?")

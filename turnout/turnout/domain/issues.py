@@ -32,6 +32,7 @@ class Issue:
     # Another record the issue is about (the person who already has this email), so a screen
     # can open it without reading the message text.
     related_id: int | None = None
+    confirm: str = ""  # A warning's button words: "Book anyway" (empty for errors)
 
 
 def error(
@@ -41,9 +42,15 @@ def error(
     return Issue(field, Level.ERROR, message, code, kind, related_id)
 
 
-def warning(field: str, code: str, message: str, kind: Kind = Kind.SEMANTIC) -> Issue:
-    """Make a warning issue."""
-    return Issue(field, Level.WARNING, message, code, kind)
+def warning(
+    field: str,
+    code: str,
+    message: str,
+    kind: Kind = Kind.SEMANTIC,
+    confirm: str = "Continue anyway",
+) -> Issue:
+    """Make a warning issue. `confirm` is what the Yes button says: "Book anyway"."""
+    return Issue(field, Level.WARNING, message, code, kind, None, confirm)
 
 
 def errors_of(issues: list[Issue] | tuple[Issue, ...]) -> list[Issue]:

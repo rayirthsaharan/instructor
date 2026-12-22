@@ -13,7 +13,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+# What to add to a file of an older version to make it current (each entry: version -> SQL).
+MIGRATIONS = {
+    1: """CREATE TABLE IF NOT EXISTS sign_in_try (
+    key       TEXT PRIMARY KEY,
+    wrong     INTEGER NOT NULL,
+    locked_at REAL
+);""",
+}
 SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 SqlValue = str | int | float | None
 
@@ -48,6 +56,9 @@ class Database:
         version = int(self.conn.execute("PRAGMA user_version").fetchone()[0])
         if version == SCHEMA_VERSION:
             return
+        if version in MIGRATIONS:
+            self.migrate()
+            return
         has_tables = self.conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
         if version != 0 or has_tables:
             raise SchemaError(
@@ -55,6 +66,14 @@ class Database:
             )
         self.conn.executescript(SCHEMA_FILE.read_text(encoding="utf-8"))
         self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    def migrate(self) -> None:
+        """Bring a file of an older version up to date (additive changes only)."""
+        version = int(self.conn.execute("PRAGMA user_version").fetchone()[0])
+        while version in MIGRATIONS and version < SCHEMA_VERSION:
+            self.conn.executescript(MIGRATIONS[version])
+            version += 1
+            self.conn.execute(f"PRAGMA user_version = {version}")
 
     @contextmanager
     def transaction(self) -> Iterator[None]:

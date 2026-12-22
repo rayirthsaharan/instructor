@@ -4,15 +4,19 @@
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules, copy_metadata
+from PyInstaller.utils.hooks import copy_metadata
 
 here = Path(SPECPATH)  # noqa: F821 - SPECPATH is provided by PyInstaller
 root = here.parent
 package = root / "turnout"
 
 # Screens and help articles are loaded by name at run time, so PyInstaller cannot see them
-# by reading imports. Listing every submodule makes sure none is left out.
-hidden = collect_submodules("turnout")
+# by reading imports. Listing every file makes sure none is left out, whatever folder the
+# build is started from.
+hidden = [
+    ".".join(path.relative_to(root).with_suffix("").parts).removesuffix(".__init__")
+    for path in sorted(package.rglob("*.py"))
+]
 
 # Files that are not Python: the fonts (with their license) and the database layout.
 datas = [

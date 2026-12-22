@@ -383,7 +383,8 @@ class CoverageScreen(Screen):
             return
         role_id = self._role_id
         result = self.ctx.booking.book(match.volunteer_id, role_id, confirm_warnings=confirm)
-        if self.show_result(result, {}, lambda: self._book(match, True)):
+        again = lambda: self._book(match, True)  # noqa: E731
+        if self.show_result(result, {}, again):
             self._after_change()
 
     def _remove(self, entry: RosterEntry) -> None:

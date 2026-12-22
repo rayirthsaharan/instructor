@@ -156,25 +156,27 @@ def article(label: str) -> str:
     return "an" if label[:1].lower() in "aeiou" else "a"
 
 
-def check_name(name: str, label: str = "name", field_name: str = "name") -> list[Issue]:
-    """A name has 1 to 80 characters once trimmed."""
-    if len(name) > 4 * NAME_MAX:  # clean the start only: never scan a huge text
+def check_name(
+    name: str, label: str = "name", field_name: str = "name", limit: int = NAME_MAX
+) -> list[Issue]:
+    """A name has 1 to 80 characters once trimmed (a role name, 40)."""
+    if len(name) > 4 * limit:  # clean the start only: never scan a huge text
         return [
             error(
                 field_name,
                 "name_long",
-                f"A {label} can have up to {NAME_MAX} characters. This one has {len(name)}.",
+                f"A {label} can have up to {limit} characters. This one has {len(name)}.",
             )
         ]
     length = len(clean_text(name))
     if length < NAME_MIN:
         return [error(field_name, "name_required", f"Enter {article(label)} {label}.")]
-    if length > NAME_MAX:
+    if length > limit:
         return [
             error(
                 field_name,
                 "name_long",
-                f"A {label} can have up to {NAME_MAX} characters. This one has {length}.",
+                f"A {label} can have up to {limit} characters. This one has {length}.",
             )
         ]
     return []
@@ -246,7 +248,7 @@ def check_birth_date(text: str, ctx: VolunteerContext) -> list[Issue]:
             error(
                 "birth_date",
                 "date_old",
-                f"This birth date is {age} years ago. Check the year.",
+                f"Check the year. This date is more than {MAX_AGE} years ago.",
                 Kind.SEMANTIC,
             )
         ]
@@ -384,6 +386,7 @@ def validate_volunteer(
                 "emergency_phone",
                 "minor_contact",
                 "This volunteer is under 18. Add an emergency contact.",
+                confirm="Save anyway",
             )
         )
     if any(i.level is Level.ERROR for i in issues) or born is None:

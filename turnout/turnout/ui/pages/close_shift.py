@@ -91,7 +91,7 @@ class CloseShiftScreen(Screen):
         page = ScrollPage()
         outer.addWidget(page)
         self.column = page.content
-        self.heading = Label("Close shift", "h1", wrap=True)
+        self.heading = Label("Close shift", "h1", elide=True)
         self.lead = Label("", "body", "quiet", wrap=True)
         self.column.addWidget(self.heading)
         self.column.addWidget(self.lead)

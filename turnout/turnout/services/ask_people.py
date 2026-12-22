@@ -187,7 +187,12 @@ def people_matching(ask: AskContext, r: Reading, s: Session) -> Reply:
 
 
 def role_people(ask: AskContext, r: Reading, s: Session) -> Reply:
-    """'List all tutors': who is booked in that role soon, then who else qualifies for it."""
+    """'List all tutors': who is booked in that role soon, then who else qualifies for it.
+
+    With a time ("who can tutor on Wednesday afternoon"), the people qualified and free then.
+    """
+    if r.when is not None:
+        return people_matching(ask, r, s)
     role = next(e for e in r.entities if e.kind == "role")
     today = ask.today()
     rules = role_rules(ask, role.value)

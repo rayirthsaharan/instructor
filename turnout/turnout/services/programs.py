@@ -158,6 +158,7 @@ class ProgramService:
                     f"This program has {plural(len(coming), 'coming shift')} with "
                     f"{plural(people, 'person', 'people')} booked. Archiving cancels them. "
                     "Archive anyway?",
+                    confirm="Archive anyway",
                 )
             ]
             if stopped_by(issues, confirm_warnings):

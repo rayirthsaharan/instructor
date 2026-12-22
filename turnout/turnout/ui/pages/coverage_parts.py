@@ -184,7 +184,9 @@ class RosterRow(QWidget):
         head = QHBoxLayout()
         head.setSpacing(t.space(2))
         head.addWidget(Label(entry.name, "body_strong", elide=True))
-        head.addWidget(Label(f"{entry.role_name}. {entry.status_label}.", "small", "quiet"), 1)
+        head.addWidget(
+            Label(f"{entry.role_name}. {entry.status_label}.", "small", "quiet", elide=True), 1
+        )
         column.addLayout(head)
         self.remove_button: Button | None = None
         self.copy_button: Button | None = None

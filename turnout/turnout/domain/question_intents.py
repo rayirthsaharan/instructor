@@ -119,11 +119,12 @@ INTENTS: tuple[IntentSpec, ...] = (
     spec(I.PEOPLE_BY_SKILL, "can 1, speak 2, know 1, skill 2, has 1, have 1, with 1, who 1, "
          "good 1, shift 0, volunteer 0, certified 0, hold 0", "Who speaks Spanish?",
          needs=("skill",), uses=_CONDITIONS, negation=INVERT),
-    spec(I.PEOPLE_FREE, "free 3, available 3, availability 3, who 1, shift 0, volunteer 0",
-         "Who is free on Wednesday afternoon?", uses=_CONDITIONS, negation=INVERT),
+    spec(I.PEOPLE_FREE, "free 3, available 3, availability 3, who 1, shift 0, volunteer 0, "
+         "can 1, work 2, help 1",
+         "Who is free on Wednesday afternoon?", uses=_CONDITIONS, negation=INVERT, tense=FUTURE),
     spec(I.PERSON_BOOKED, "working 4, booked 4, scheduled 4, signed 3, coming 2, helping 3",
          "Is Maya working on Saturday?", needs=("person",), volunteer=True, tense=FUTURE,
-         must_not=("next", "schedule", "when", "upcoming")),
+         must_not=("next", "schedule", "when", "upcoming", "who")),
     spec(I.PERSON_FREE, "free 3, available 3, availability 3", "Is Daniel free on Saturday?",
          needs=("person",), volunteer=True),
     spec(I.PERSON_ATTENDED, "came 3, come 3, coming 2, attended 3, show 3, worked 3, work 2, "
@@ -152,7 +153,8 @@ INTENTS: tuple[IntentSpec, ...] = (
          "List all tutors", needs=("role",), uses=("area", "age", "program"),
          must_not=SUPERLATIVES),
     spec(I.SHORT_SHIFTS, "short 3, shift 1, need 3, unfilled 3, fill 2, help 1, gap 2, "
-         "places 2, next 1, staff 2, understaffed 3, open 2, program 0, enough 3, spots 2",
+         "places 2, next 1, staff 2, understaffed 3, open 2, program 0, enough 3, spots 2, "
+         "left 2, hour 1",
          "Which shifts are short next week?", uses=("program", "role"), tense=FUTURE,
          must_not=("did", "filled")),
     spec(I.WHO_TO_ASK, "ask 4, call 3, contact 3, invite 3, who 1, fill 1, place 1",
@@ -164,7 +166,7 @@ INTENTS: tuple[IntentSpec, ...] = (
     spec(I.PERSON_NEXT_SHIFT, "next 2, shift 2, schedule 2, coming 1, upcoming 2, working 1, "
          "serving 1, book 1, where 2, time 1, when 1, work 1", "When is Maya's next shift?",
          needs=("person",),
-         time=False, volunteer=True, tense=FUTURE),
+         time=False, volunteer=True, tense=FUTURE, must_not=("who", "whom")),
     spec(I.PERSON_SUMMARY, "profile 3, info 2, details 2", "Tell me about Daniel",
          needs=("person",), time=False),
     spec(I.WHO_ON_SHIFT, "who 2, working 2, booked 2, signed 2, coming 1, roster 3, "
@@ -175,7 +177,7 @@ INTENTS: tuple[IntentSpec, ...] = (
          uses=("role",), volunteer=True),
     spec(I.WHO_WORKING, "working 4, booked 3, scheduled 3, signed 2, coming 2, helping 3, who 1, "
          "shift 0, anything 1", "Who is working on Thursday?", uses=("program",), tense=FUTURE,
-         negation=INVERT),
+         negation=INVERT, must_not=("can", "could")),
     spec(I.ATTENDED, "show 3, came 3, attended 4, worked 3, turned 2, served 2, who 1, many 1, "
          "volunteer 0, people 0, working 2",
          "How many people showed up last week?", uses=("program", "shift"), tense=PAST,
@@ -234,9 +236,10 @@ INTENTS: tuple[IntentSpec, ...] = (
          "upcoming 2, on 0", "What shifts are next month?", uses=("program",), tense=FUTURE),
     spec(I.MY_HOURS, "my 3, i 2, me 2, hour 3, goal 3, done 1, close 0, until 2, left 2, "
          "remaining 2, more 1, need 1, reach 2, far 2", "How many hours have I done?",
-         number=True, volunteer=True, must_not=("we", "our", "us"), tense=PAST),
+         number=True, volunteer=True, must_not=("we", "our", "us", "fill"), tense=PAST),
     spec(I.MY_NEXT_SHIFT, "my 3, i 2, me 2, next 2, shift 2, schedule 2, where 2, time 1",
-         "When is my next shift?", time=False, volunteer=True, tense=FUTURE),
+         "When is my next shift?", time=False, volunteer=True, tense=FUTURE,
+         must_not=("who", "whom")),
     spec(I.OPEN_SHIFTS, "open 3, available 2, shift 1, sign 4, join 2, can 0, i 0",
          "What shifts are open?", uses=("program",), volunteer=True, must_not=("signed",),
          tense=FUTURE),

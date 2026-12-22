@@ -120,8 +120,8 @@ class MatchingService:
         for index, person in plan.owner.items():
             role = places[index][0]
             note = ""
-            if person in moved:
-                old_role = places[moved[person].from_place][0].name
+            old_role = places[moved[person].from_place][0].name if person in moved else ""
+            if old_role and old_role != role.name:  # moving between two Packer places says nothing
                 note = f"Moved from {old_role} so that {role.name} could be filled."
                 sentences.append(
                     f"{names[person]} was moved from {old_role} to {role.name}. {old_role} went "

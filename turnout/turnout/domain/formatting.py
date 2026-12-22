@@ -129,6 +129,18 @@ def format_short_month_year(day: date | datetime) -> str:
     return f"{MONTHS[day.month - 1][:3]} {day.year}"
 
 
+def format_duration(minutes: float) -> str:
+    """Show a length of time the way people say it: 13 hours 1 minute, 2 hours, 45 minutes."""
+    whole = round(minutes)
+    hours, rest = divmod(whole, 60)
+    parts = []
+    if hours:
+        parts.append(plural(hours, "hour"))
+    if rest or not parts:
+        parts.append(plural(rest, "minute"))
+    return " ".join(parts)
+
+
 def format_hours(minutes: float) -> str:
     """Show minutes as hours with the fewest decimals: 26.5, 3, 0.25."""
     hours = round(minutes / 60, 2)

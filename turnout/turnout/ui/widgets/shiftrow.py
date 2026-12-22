@@ -62,13 +62,13 @@ class ShiftRow(QWidget):
         self._grid = grid
         middle = QVBoxLayout()
         middle.setSpacing(0)
-        middle.addWidget(Label(name, "h2", wrap=True))
-        middle.addWidget(Label(place, "small", "quiet", wrap=True))
+        middle.addWidget(Label(name, "h2", elide=True))
+        middle.addWidget(Label(place, "small", "quiet", elide=True))
         for role, filled, total in roles:
             row = QHBoxLayout()
             row.setContentsMargins(0, t.space(1.25), 0, 0)
             row.setSpacing(t.space(2))
-            label = Label(role, "small")
+            label = Label(role, "small", elide=True)
             self._role_labels.append(label)
             strip = PlaceStrip(role, filled, total)
             self.strips.append(strip)
@@ -95,7 +95,7 @@ class ShiftRow(QWidget):
         small = QFontMetrics(t.font("small"))
         when = small.horizontalAdvance(self._widest_time) + t.s(6)
         self._when.setFixedWidth(max(t.s(112), when))  # the widest time text sets the column
-        role = small.horizontalAdvance(self._widest_role) + t.s(6)
+        role = min(small.horizontalAdvance(self._widest_role) + t.s(6), t.s(120))
         for label in self._role_labels:
             label.setFixedWidth(max(t.s(62), role))
 

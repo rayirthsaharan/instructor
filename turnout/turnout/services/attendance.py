@@ -227,7 +227,12 @@ class AttendanceService:
         issues, minutes = self._check_answers(shift, rows, given)
         if shift.starts_at > self.env.clock.now():
             issues.append(
-                warning("shift", "not_started", "This shift has not started yet. Close it anyway?")
+                warning(
+                    "shift",
+                    "not_started",
+                    "This shift has not started yet. Close it anyway?",
+                    confirm="Close anyway",
+                )
             )
         if stopped_by(issues, confirm_warnings):
             return Result(False, None, tuple(issues))

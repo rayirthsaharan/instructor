@@ -13,7 +13,7 @@ from datetime import timedelta
 
 from turnout.domain.models import STEP_LABELS
 from turnout.domain.question_intents import VOLUNTEER_INTENTS, Intent
-from turnout.domain.questions import Reading, Vocabulary, read_question
+from turnout.domain.questions import Reading, Vocabulary, read_question, tokenize
 from turnout.services import ask_facts as facts
 from turnout.services import ask_history as history
 from turnout.services import ask_lists as lists
@@ -143,6 +143,8 @@ class AskService:
         if reading.choices:
             return self._which_one(reading, session)
         if not reading.understood:
+            if not session.is_coordinator and tokenize(text)[:1] == ["who"]:
+                return self._not_allowed(reading, session, vocab)  # about other people
             return self._declined(reading, session, vocab)
         assert reading.intent is not None
         headline, rows, target = HANDLERS[reading.intent](self.context, reading, session)
@@ -307,6 +309,8 @@ class AskService:
         """A question this person cannot ask: one plain sentence and questions they can ask."""
         if session.is_coordinator:  # only "my hours" or "my next shift"
             head = "Coordinators have no hours or shifts of their own in Turnout."
+        elif tokenize(reading.text)[:1] == ["who"]:  # "who is on my shift"
+            head = "Volunteers can't see who else is booked or free. Ask your coordinator."
         else:
             head = NOT_ALLOWED
         blank = replace(reading, intent=None, entities=(), choices=(), notes=())

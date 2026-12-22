@@ -58,6 +58,11 @@ class Result(Generic[T]):  # noqa: UP046 - kept simple for readers who know clas
         return tuple(i for i in self.issues if i.level is Level.WARNING)
 
     @property
+    def confirm_label(self) -> str:
+        """Words for the button that says yes to the warnings: "Book anyway"."""
+        return next((i.confirm for i in self.warnings if i.confirm), "Continue anyway")
+
+    @property
     def needs_confirmation(self) -> bool:
         """True when nothing was saved only because warnings need a yes."""
         return not self.ok and bool(self.warnings) and not self.errors

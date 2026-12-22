@@ -7,12 +7,14 @@ from datetime import date, datetime, time, timedelta
 from turnout.domain.formatting import format_date, format_time, hours_text, join_words, plural
 from turnout.domain.models import ShiftStatus, VolunteerStatus
 from turnout.domain.question_intents import Intent
-from turnout.domain.questions import Entity, Reading
+from turnout.domain.questions import Entity, Reading, tokenize
 from turnout.domain.report_math import GroupBy, Measure
 from turnout.services.ask_context import AskContext, Reply, when_words
 from turnout.services.ask_views import AnswerRow, Target
 from turnout.services.views import ShiftCard
 from turnout.services.volunteer_views import Session
+
+_TO_GO = {"need", "left", "remaining", "still", "until", "more", "reach", "far", "close", "go"}
 
 
 def _cards(ask: AskContext, r: Reading, start: date, end: date) -> list[ShiftCard]:
@@ -71,10 +73,14 @@ def short_shifts(ask: AskContext, r: Reading, s: Session) -> Reply:
         head = (f"{plural(len(rows), shift)} {'has' if one else 'have'} open places {label}."
                 if rows else f"No {shift} has open places {label}.")  # fmt: skip
     else:
-        places = sum(c.open_places for c in _short(_cards(ask, r, start, end)))
+        short = _short(_cards(ask, r, start, end))
+        places = sum(c.open_places for c in short)
         head = (f"{plural(len(rows), shift)} {'is' if one else 'are'} short {label}, with "
                 f"{plural(places, 'open place')}."
                 if rows else f"No {shift} is short {label}.")  # fmt: skip
+        if rows and {"hour", "hours"} & set(tokenize(r.text)):  # "how many hours are left to fill"
+            minutes = sum(c.open_places * (c.ends_at - c.starts_at).seconds // 60 for c in short)
+            head = head[:-1] + f", about {hours_text(minutes)} of volunteer time."
     return head, rows, Target("coverage", None, "Open Coverage")
 
 
@@ -241,6 +247,10 @@ def my_hours(ask: AskContext, r: Reading, s: Session) -> Reply:
             if left
             else (f", so you have reached {r.number}.")
         )
+    elif goal and _TO_GO & set(tokenize(r.text)):  # "hours I still need for my goal"
+        left = max(goal - done, 0)
+        more = f"{hours_text(left * 60)} to go" if left else "you have reached it"
+        tail = f", and your goal is {goal:g} hours: {more}."
     elif goal:
         tail = f", and your goal is {goal:g} hours."
     else:

@@ -97,3 +97,61 @@ def test_long_unbroken_names_elide_and_keep_the_full_name_in_the_tooltip(
             if a.isVisible() and a.horizontalScrollBar().maximum() > 0
         ]
         assert sideways == [], key
+
+
+def test_closing_the_window_over_a_dirty_form_asks_once_then_closes(app: TurnoutApp, qtbot) -> None:  # type: ignore[no-untyped-def]
+    form = open_page(app, "shift_form")
+    form.title_input.selectAll()
+    QTest.keyClicks(form.title_input, "Half done")
+    assert form.dirty
+    assert not app.shell.close()  # the first request is held and the form asks
+    assert app.shell.isVisible() and form.notice_box.count() == 1
+    assert app.shell.close()  # asking twice in a row never traps the window
+    assert not app.shell.isVisible()
+
+
+def test_sign_out_over_a_dirty_form_asks_first(app: TurnoutApp) -> None:
+    form = open_page(app, "shift_form")
+    form.title_input.selectAll()
+    QTest.keyClicks(form.title_input, "Half done")
+    app.sign_out()
+    assert app.session is not None and app.shell.current_key == "shift_form"
+    notice = form.notice_box.itemAt(0).widget()
+    notice.button.click()
+    assert app.session is None and app.shell.current_key == "sign_in"
+
+
+def test_the_booking_warning_button_says_book_anyway(app: TurnoutApp) -> None:
+    from turnout.ui.widgets import Button
+
+    cov = app.shell._pages["coverage"]
+    listing = cov.ctx.matching.who_to_ask(cov._role_id)
+    assert listing is not None and listing.not_free
+    cov._book(listing.not_free[0])
+    notice = cov.notice_box.itemAt(0).widget()
+    assert notice.button is not None and notice.button.text() == "Book anyway"
+    assert isinstance(notice.button, Button)
+
+
+def test_a_very_long_role_name_is_cut_in_coverage_and_check_in(app: TurnoutApp, qtbot) -> None:  # type: ignore[no-untyped-def]
+    from PySide6.QtWidgets import QScrollArea
+
+    from tests.helpers import shift_draft
+    from turnout.domain.shift_rules import RoleDraft
+
+    program = app.ctx.programs.overview().rows[0].program_id
+    draft = shift_draft(program, "2027-04-13", title="T" * 60, roles=(RoleDraft("R" * 40, "2"),))
+    created = app.ctx.shifts.create(draft, confirm_warnings=True)
+    assert created.ok
+    vid = add_person(app.ctx, "V" * 80, email="v@example.org")
+    card = next(c for c in app.ctx.shifts.week_coverage().shifts if c.title == "T" * 60)
+    assert app.ctx.booking.book(vid, card.roles[0].role_id, confirm_warnings=True).ok
+    for key in ("coverage", "check_in"):
+        app.shell.go(key, shift_id=card.shift_id)
+        qtbot.wait(150)
+        sideways = [
+            a
+            for a in app.shell.findChildren(QScrollArea)
+            if a.isVisible() and a.horizontalScrollBar().maximum() > 0
+        ]
+        assert sideways == [], key

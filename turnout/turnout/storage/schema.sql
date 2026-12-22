@@ -160,3 +160,10 @@ CREATE TRIGGER change_log_no_update BEFORE UPDATE ON change_log
 BEGIN SELECT RAISE(ABORT, 'change_log rows cannot be changed'); END;
 CREATE TRIGGER change_log_no_delete BEFORE DELETE ON change_log
 BEGIN SELECT RAISE(ABORT, 'change_log rows cannot be deleted'); END;
+
+-- Wrong sign-in tries and when a pause began (wall-clock seconds), kept across restarts.
+CREATE TABLE sign_in_try (
+    key       TEXT PRIMARY KEY,
+    wrong     INTEGER NOT NULL,
+    locked_at REAL
+);

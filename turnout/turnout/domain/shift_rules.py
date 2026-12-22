@@ -15,11 +15,12 @@ from turnout.domain.constants import (
     MIN_NEEDED,
     NOTE_MAX,
     QUARTER_HOUR,
+    ROLE_NAME_MAX,
     SHORT_GAP_MINUTES,
     SHORT_TEXT_MAX,
 )
 from turnout.domain.formatting import (
-    format_hours,
+    format_duration,
     format_time,
     parse_date,
     parse_time,
@@ -153,13 +154,18 @@ def _check_times(
                 "end",
                 "shift_long",
                 f"Shifts can last up to {MAX_SHIFT_HOURS} hours. This one lasts "
-                f"{format_hours(hours * 60)} hours.",
+                f"{format_duration(hours * 60)}.",
                 Kind.SEMANTIC,
             )
         )
     if day < today:
         issues.append(
-            warning("date", "date_past", "This date has already passed. Create the shift anyway?")
+            warning(
+                "date",
+                "date_past",
+                "This date has already passed. Create the shift anyway?",
+                confirm="Create anyway",
+            )
         )
     return starts, ends, issues
 
@@ -167,7 +173,7 @@ def _check_times(
 def _check_role(role: RoleDraft, index: int) -> tuple[ParsedRole | None, list[Issue]]:
     """Check one role row."""
     prefix = f"roles.{index}"
-    issues = check_name(role.name, "role name", f"{prefix}.name")
+    issues = check_name(role.name, "role name", f"{prefix}.name", ROLE_NAME_MAX)
     issues += too_long(f"{prefix}.certificate_type", role.certificate_type, SHORT_TEXT_MAX, "type")
     issues += too_many(f"{prefix}.skills", len(role.required_skills), "skills")
     issues += too_many(f"{prefix}.skills", len(role.preferred_skills), "skills")
@@ -345,8 +351,8 @@ def validate_hours(
             error(
                 "hours",
                 "hours_over",
-                f"The shift was {format_hours(shift_minutes)} hours. Add a reason to record "
-                f"{format_hours(minutes)}.",
+                f"The shift was {format_duration(shift_minutes)}. Add a reason to record "
+                f"{format_duration(minutes)}.",
                 Kind.SEMANTIC,
             )
         ]

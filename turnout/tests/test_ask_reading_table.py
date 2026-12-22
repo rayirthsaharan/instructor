@@ -232,6 +232,11 @@ ACCEPTED: list[tuple[str, Intent, set[str], tuple[date, date] | None, str, bool]
     ("who can drive in the evening", I.PEOPLE_BY_CERTIFICATE, {DRIVER}, (date(2027, 4, 12), date(2027, 4, 18)), "evening", False),
     ("hello", I.GREETING, set(), NONE, "", False),
     ("", I.GREETING, set(), NONE, "", False),
+    # round 5
+    ("Who can work next Tuesday?", I.PEOPLE_FREE, set(), (date(2027, 4, 13),) * 2, "", False),
+    ("Who can tutor on Wednesday afternoon?", I.PEOPLE_FREE, {"role:Tutor"}, (date(2027, 4, 14),) * 2, "afternoon", False),
+    ("how many hours are left to fill", I.SHORT_SHIFTS, set(), NONE, "", False),
+    ("hours I still need for my goal", I.MY_HOURS, set(), NONE, "", False),
     ("anyone free friday evening", I.PEOPLE_FREE, set(), (date(2027, 4, 16),) * 2, "evening", False),
 ]  # fmt: skip
 
@@ -286,6 +291,7 @@ DECLINED: list[tuple[str, tuple[str, ...]]] = [
     ("shifts on april 31", ("April 31 is not a real date",)),
     ("which shifts were short last week", ("still to come",)),
     ("who will miss shifts next week", ()),
+    ("who booked Daniel", ()),
 ]
 
 

@@ -230,6 +230,10 @@ class TurnoutApp:
 
     def sign_out(self) -> None:
         """Forget who was signed in, clear what they saw and show the sign-in screen."""
+        page = self.shell.current_page()
+        if page is not None and page.dirty and self.session is not None:
+            page.ask_leave(lambda: self.shell._leave_then(self.sign_out))
+            return
         self.session = None
         self._leaving_kiosk = False
         self.shell.reset_overlays()

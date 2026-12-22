@@ -171,3 +171,37 @@ def test_a_volunteer_asking_about_their_pin_is_told_who_can(sample: AppContext) 
 def test_declines_say_why(sample: AppContext, text: str, reason: str) -> None:
     answer = sample.ask.ask(text, ROSA)
     assert not answer.understood and any(reason in n for n in answer.notes), answer.notes
+
+
+@pytest.mark.parametrize(
+    ("role", "text", "title"),
+    [("c", "how do I fix wrong hours", "Close a shift and record hours"),
+     ("c", "how do I correct a closed shift", "Close a shift and record hours"),
+     ("c", "how do I make a backup", "Back up or restore data"),
+     ("c", "what is reliability", "How the match score and reliability work"),
+     ("c", "how is the score calculated", "How the match score and reliability work"),
+     ("v", "how do I get a copy of my hours", "Print your service record")],
+)  # fmt: skip
+def test_help_phrasings_reach_their_topic(
+    sample: AppContext, role: str, text: str, title: str
+) -> None:
+    answer = sample.ask.ask(text, ROSA if role == "c" else _maya(sample))
+    assert answer.understood and answer.headline == f"{title}."
+
+
+def test_round_five_answers(sample: AppContext) -> None:
+    maya = _maya(sample)
+    me = _person(sample, "Maya Chen")
+    stats = sample.env.people.stats()[me.id]
+    left = (me.goal_hours or 0) - stats.minutes / 60
+    goal = sample.ask.ask("hours I still need for my goal", maya)
+    assert goal.understood and f"{left:g} hours to go" in goal.headline
+    other = sample.ask.ask("who is on my shift", maya)
+    assert not other.understood and "Ask your coordinator" in other.headline
+    assert not sample.ask.ask("who booked Daniel", ROSA).understood
+    now = sample.env.clock.now()
+    cards = [c for c in sample.shifts.cards_between(now, now + timedelta(days=7))
+             if c.status.value == "open" and c.open_places]  # fmt: skip
+    minutes = sum(c.open_places * (c.ends_at - c.starts_at).seconds // 60 for c in cards)
+    fill = sample.ask.ask("how many hours are left to fill", ROSA)
+    assert fill.understood and f"{minutes / 60:g} hours" in fill.headline

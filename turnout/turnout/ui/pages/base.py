@@ -188,10 +188,8 @@ class Screen(Page):
             self._add_notice("error", stray)
             focus_first_error(fields.values())
             return False
-        if stray:
-            self._add_notice("warning", stray, "Save anyway", retry_with_confirm)
-        else:
-            self._add_notice("warning", [], "Save anyway", retry_with_confirm)
+        label = getattr(result, "confirm_label", "") or "Save anyway"
+        self._add_notice("warning", stray, label, retry_with_confirm)
         return False
 
     def _place_issues(
