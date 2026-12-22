@@ -17,6 +17,7 @@ hidden = collect_submodules("turnout")
 # Files that are not Python: the fonts (with their license) and the database layout.
 datas = [
     (str(package / "assets" / "fonts"), "turnout/assets/fonts"),
+    (str(package / "assets" / "icon.png"), "turnout/assets"),
     (str(package / "storage" / "schema.sql"), "turnout/storage"),
     (str(root / "CREDITS.md"), "."),
     (str(root / "AI_USE.md"), "."),
