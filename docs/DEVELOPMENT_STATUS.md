@@ -2,6 +2,8 @@
 
 Last updated: 2026-11-11 by orchestrator. **Read this first when resuming.**
 
+> Separate product in this repo: `turnout/` (FBLA 2026-27 volunteer app, Python + PySide6), built 2026-12-22 on branch `claude/trusting-keller-wx9o06`. It shares nothing with Instructor; start at `turnout/README.md`. Next there: the team tries it on Windows/Mac, interviews coordinators, then asks for changes.
+
 ## Where we are
 - M-1, M0, M1, M2: done (see IMPLEMENTATION_PLAN).
 - **M3 (assistant): done.** Step-aware assistant with streaming answers, citations into the manual, a fixed "not in your manual" response when it cannot ground an answer, and "Explain it more simply". All on the mock provider.
